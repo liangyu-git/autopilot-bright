@@ -1,7 +1,7 @@
 """A run's records: its state, decisions, epics and stories, as plain files in the branch.
 
     python3 tickets.py new --slug S --mode quick|full|fix --request TEXT [--branch B --base X]
-    python3 tickets.py stage [--run S] NAME [--note TEXT]
+    python3 tickets.py stage [--run S] NAME --next "THE NEXT STEP" [--note TEXT] [--pr N]
     python3 tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
     python3 tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
     python3 tickets.py mark [--run S] ID draft|ready|in-progress|review|done|blocked|skipped [--note N]
@@ -12,6 +12,11 @@
 Files live in <output_dir>/runs/<slug>/ of the current checkout (the task worktree), so they
 travel with the pull request: run.json, decisions.md, prd.md, epics/, stories/.
 --run may be left out when the checkout holds a single run.
+
+While a run is open it has a marker in the clone's git directory (autopilot/active/<slug>.json):
+the plugin's Stop hook keeps the session that started the run going until the run is done or
+stopped, and its SessionStart hook tells the session where it was after a compaction. Stages
+done and stopped remove the marker.
 """
 
 import argparse
@@ -22,7 +27,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import TEAM, emit, load_profile, member, repo_root  # noqa: E402
+from common import TEAM, common_dir, emit, load_profile, member, repo_root  # noqa: E402
 
 STATUSES = ("draft", "ready", "in-progress", "review", "done", "blocked", "skipped")
 STAGES = ("setup", "prd", "design", "plan", "api-gate", "build", "verify", "pr", "ci", "done",
@@ -61,6 +66,31 @@ def save(path, state):
     with open(path / "run.json", "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
         f.write("\n")
+
+
+def marker_path(slug):
+    return common_dir() / "autopilot" / "active" / ("%s.json" % slug)
+
+
+def update_marker(state, path):
+    """Keep the active-run marker in step with the run; remove it when the run ends."""
+    marker = marker_path(state["slug"])
+    if state["stage"] in ("done", "stopped"):
+        if marker.exists():
+            marker.unlink()
+        return
+    data = {}
+    if marker.is_file():
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    if data.get("stage") != state["stage"]:
+        data["blocks"] = 0  # progress: the stop gate starts counting again
+    data.update({"slug": state["slug"], "mode": state["mode"], "stage": state["stage"],
+                 "next": state.get("next", ""), "run": str(path), "worktree": str(repo_root()),
+                 "updated_at": now()})
+    data.setdefault("session", None)
+    data.setdefault("blocks", 0)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def slugify(text):
@@ -105,8 +135,10 @@ def cmd_new(a):
     (path / "stories").mkdir()
     state = {"slug": a.slug, "mode": a.mode, "request": a.request, "branch": a.branch,
              "base": a.base, "stage": "setup", "pr": None, "started_at": now(),
+             "next": "Read the repository rules and start the first stage.",
              "history": [{"at": now(), "stage": "setup", "note": "run started"}]}
     save(path, state)
+    update_marker(state, path)
     (path / "decisions.md").write_text(
         "# Decisions\n\nEvery call the team made without asking. **Review** marks the ones a "
         "person should confirm.\n\n| ID | By | Decision | Why | Instead of | Review |\n"
@@ -120,11 +152,15 @@ def cmd_stage(a):
     if a.name not in STAGES:
         raise SystemExit("stage must be one of " + ", ".join(STAGES))
     state = load(path)
+    if a.name not in ("done", "stopped") and not a.next:
+        raise SystemExit("say what comes next: --next \"<the next concrete step>\"")
     state["stage"] = a.name
+    state["next"] = a.next or ""
     state["history"].append({"at": now(), "stage": a.name, "note": a.note or ""})
     if a.pr:
         state["pr"] = a.pr
     save(path, state)
+    update_marker(state, path)
     print("%s -> %s" % (state["slug"], a.name))
 
 
@@ -238,6 +274,7 @@ def main():
     p.add_argument("--run")
     p.add_argument("name")
     p.add_argument("--note")
+    p.add_argument("--next")
     p.add_argument("--pr", type=int)
     p = sub.add_parser("decide")
     p.add_argument("--run")

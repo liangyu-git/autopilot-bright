@@ -1,0 +1,153 @@
+"""The plugin's Claude Code hooks. They read the hook input on stdin.
+
+    python3 hooks.py stop           Stop: keep the session that started a run going until it
+                                    is done or stopped (the way /goal does, without a model call)
+    python3 hooks.py after-compact  SessionStart (compact): tell the session where its run was
+    python3 hooks.py pre-compact    PreCompact: say what the summary must keep
+
+Every hook exits 0 at once outside a git repository or when no run is open, so the plugin costs
+nothing in sessions that do not use it. A hook that fails lets Claude go on: it never blocks
+on its own error.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+STOP_CAP = 40  # blocks per stage before the gate lets go; a stage change resets it
+
+
+def git_common_dir(cwd):
+    try:
+        p = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           cwd=cwd or None, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           universal_newlines=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return Path(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else None
+
+
+def markers(cwd):
+    common = git_common_dir(cwd)
+    if not common:
+        return []
+    out = []
+    for f in sorted((common / "autopilot" / "active").glob("*.json")):
+        try:
+            out.append((f, json.loads(f.read_text(encoding="utf-8"))))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def started_here(marker, data, transcript):
+    """Whether this session started the run: bound before, or its transcript holds the command
+    that created it. Several sessions may run in one repository at once."""
+    if data.get("session") == SESSION:
+        return True
+    if data.get("session") or not transcript:
+        return False
+    needle = "--slug %s " % data.get("slug")
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if "tickets.py new" in line and needle in line:
+                    data["session"] = SESSION
+                    write(marker, data)
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def write(marker, data):
+    tmp = marker.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, marker)
+
+
+def profile_goal(worktree):
+    """The profile's goal settings: {"enabled": bool, "max_continues": int}."""
+    common = git_common_dir(worktree)
+    for path in ((common / "autopilot" / "profile.json") if common else None,
+                 Path(worktree) / ".autopilot" / "profile.json"):
+        if path and path.is_file():
+            try:
+                return json.loads(path.read_text(encoding="utf-8")).get("goal") or {}
+            except ValueError:
+                pass
+    return {}
+
+
+def stop(event):
+    if event.get("background_tasks"):
+        return  # CI or a build is still running: Claude is woken when it ends
+    for marker, data in markers(event.get("cwd")):
+        if not started_here(marker, data, event.get("transcript_path")):
+            continue
+        goal = profile_goal(data.get("worktree", ""))
+        if goal.get("enabled") is False:
+            return
+        cap = int(goal.get("max_continues") or STOP_CAP)
+        if data.get("blocks", 0) >= cap:
+            return
+        data["blocks"] = data.get("blocks", 0) + 1
+        write(marker, data)
+        reason = (
+            "autopilot run `{slug}` ({mode}) is not finished: it is at stage `{stage}`. "
+            "Next: {next} Run folder: {run}. Keep going without asking the user. "
+            "If a hard stop in the rules applies, record it first with "
+            "`python3 <plugin>/scripts/tickets.py stage stopped --note \"<why>\"` "
+            "(in the task worktree {worktree}), then report."
+        ).format(**{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")})
+        print(json.dumps({"decision": "block", "reason": reason}))
+        return
+
+
+def after_compact(event):
+    lines = []
+    for marker, data in markers(event.get("cwd")):
+        if data.get("session") != SESSION:
+            continue
+        lines.append(
+            "You are conducting autopilot run `{slug}` ({mode}), stage `{stage}`. Next: {next} "
+            "Its state is on disk: run folder {run}, task worktree {worktree}. Re-read the "
+            "skill's rules file and `python3 <plugin>/scripts/tickets.py show` in the worktree "
+            "before the next step; do not redo finished stages.".format(
+                **{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")}))
+    if lines:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                                 "additionalContext": "\n".join(lines)[:9000]}}))
+
+
+def pre_compact(event):
+    if any(data.get("session") == SESSION for _, data in markers(event.get("cwd"))):
+        print("This session conducts an autopilot run whose state is saved on disk. Keep in the "
+              "summary: the run slug, mode, stage, the next step, the task worktree and run folder "
+              "paths, the pull request number, open review findings, and decisions not yet logged. "
+              "Drop file contents, diffs, test output and logs: they are in the worktree.")
+
+
+SESSION = ""
+
+
+def main():
+    global SESSION
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return
+    SESSION = event.get("session_id") or ""
+    handler = {"stop": stop, "after-compact": after_compact, "pre-compact": pre_compact}.get(
+        sys.argv[1] if len(sys.argv) > 1 else "")
+    if handler and SESSION:
+        try:
+            handler(event)
+        except Exception:  # a broken hook must never trap the session
+            pass
+
+
+if __name__ == "__main__":
+    main()

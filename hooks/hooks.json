@@ -1,0 +1,27 @@
+{
+  "description": "autopilot-bright: keep an open run going until it is done (like /goal, no model call), and restore where it was after a compaction.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks.py\" stop", "timeout": 15}
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks.py\" after-compact", "timeout": 15}
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks.py\" pre-compact", "timeout": 15}
+        ]
+      }
+    ]
+  }
+}

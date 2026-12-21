@@ -5,7 +5,7 @@ description: Updates autopilot-bright and brings the repository's profile up to 
 
 # Update autopilot-bright
 
-`{scripts}` is the `scripts` folder two levels above this skill's folder.
+`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
 
 1. Tell the user the plugin itself updates with `/plugin update autopilot-bright` (or
    `claude plugin update autopilot-bright@autopilot-bright`) and that Claude Code then needs a

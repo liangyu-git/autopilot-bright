@@ -5,9 +5,9 @@ win over this file wherever they differ.
 
 ## Names used below
 
-- **The plugin root** is two folders above the skill's folder (the base directory the skill
-  was loaded from). `{scripts}` is `<plugin root>/scripts`, `{refs}` is `<plugin root>/references`.
-  Run scripts as `python3 {scripts}/<name>.py`, written out with the real absolute path.
+- `{scripts}` and `{refs}` are the plugin's `scripts` and `references` folders; the skill that
+  sent you here gives their absolute paths. Run scripts as `python3 {scripts}/<name>.py` with the
+  path written out.
 - **The profile** is what `python3 {scripts}/config.py show` prints. Read it once at the start.
   No profile: stop and tell the user to run `/autopilot-bright:init`.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
@@ -29,7 +29,25 @@ The user started the run and walked away. From here to the pull request link:
   run for a click. The profile was rehearsed against this repository's hooks at init.
 - **Hard stops are the only exception** (end of this file).
 
-## 2. Decide, never invent facts
+## 2. Checkpoint every stage, keep the context small
+
+Every document and record lives in files, so the conversation never has to carry them:
+
+- After each stage, and after each story: commit the run folder, push, and
+  `python3 {scripts}/tickets.py stage <stage> --next "<the next concrete step>"`. The next step
+  is written for someone who remembers nothing: "Build E01-S03 (stories/E01-S03-...md)", not
+  "continue".
+- Hold no file contents, diffs or logs in the conversation longer than the step that needs them.
+  Show only the tail of long output (`| tail -40`). Heavy work (building a story, a review, a
+  critique) runs in a subagent that returns a short summary.
+- Compaction may happen at any time and loses nothing: the plugin tells the session afterwards
+  which run, stage and next step it was on. Then re-read this file and `tickets.py show`.
+- The plugin keeps the session going while its run is open (a Stop hook, like `/goal`, with no
+  model call). A run ends only with `tickets.py stage done`, or `tickets.py stage stopped --note
+  "<why>"` at a hard stop. Waiting on a background command (CI) is not a stop: Claude is woken
+  when it ends.
+
+## 3. Decide, never invent facts
 
 Roles decide scope, structure, design and implementation. A fact no one in the repository can
 know is not invented:
@@ -40,7 +58,7 @@ know is not invented:
 - Any other unknown fact (a price, a legal text, a business number): the owner picks the safest
   reversible default, marks it `[ASSUMPTION]` where it is used, and logs it with `--review`.
 
-## 3. Follow the repository
+## 4. Follow the repository
 
 - Read every file in the profile's `rules_files` before the first edit. Find the closest
   existing implementation of the same kind of thing and follow it (same components, helpers,
@@ -57,7 +75,7 @@ know is not invented:
   title in the `pr.language` (`auto`: the language of the repository's recent PR titles) with
   `pr.title_suffix`, and `pr.template` sections when the repository has a template.
 
-## 4. Verify for real
+## 5. Verify for real
 
 - Run every entry of the profile's `verify` in the task worktree (`cd <worktree>/<cwd> && <run>`).
   Read the output; a passing claim needs a passing run.
@@ -73,7 +91,7 @@ know is not invented:
   with the error and carry on with the rest.
 - Never claim what was not run. Say plainly when something was not checked in a browser.
 
-## 5. Never cross these lines
+## 6. Never cross these lines
 
 - **Never merge, never deploy** unless the profile's `merge.policy` is `after-ci` and the user
   said so for this run; `deploy` is always `never` for autopilot.
@@ -82,7 +100,7 @@ know is not invented:
 - Never push to the base branch; push only the task branch, with the destination written out.
 - Never touch another person's branch, worktree, container or files.
 
-## 6. Leave no mess
+## 7. Leave no mess
 
 When the pull request is open and verified: `python3 {scripts}/task.py finish <slug>` (it
 refuses while work is unpushed). Containers or caches the run started are stopped and removed by
@@ -90,7 +108,8 @@ the repository's own commands.
 
 ## Hard stops
 
-Stop, say why in one paragraph, leave everything committed and pushed, and report:
+Record it with `tickets.py stage stopped --note "<why>"`, leave everything committed and pushed,
+say why in one paragraph, and report:
 
 - The request carries no change at all, or two readings of it would build different things and
   the wrong one is costly to undo (ask one question, with the recommended reading first).

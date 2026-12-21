@@ -5,8 +5,9 @@
     python3 config.py show                          the profile in effect, merged
     python3 config.py get <dotted.key>              one value
     python3 config.py validate                      problems, exit 1 if any
-    python3 config.py permissions [--apply]         the allow rules unattended runs need;
-                                                     --apply merges them into .claude/settings.local.json
+    python3 config.py permissions [--apply]         the allow rules unattended runs need and the
+                                                     token saver's setting; --apply merges them into
+                                                     .claude/settings.local.json
 
 local lives in the clone's git directory (every worktree sees it, git never commits it);
 shared is .autopilot/profile.json, committed so the team uses the same answers. Local wins.
@@ -87,6 +88,11 @@ def defaults(scan):
         "icons": "emoji",
         "output_dir": ".autopilot",
         "commit_artifacts": True,
+        # Keep the session that started a run going until the run is done (plugin Stop hook).
+        "goal": {"enabled": True, "max_continues": 40},
+        # Compact at this share of the auto-compact window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in
+        # .claude/settings.local.json); every stage is saved on disk, so nothing is lost. 0: off.
+        "token_saver": {"compact_at_percent": 50},
         "deploy": "never",
         "paid_calls": "never",
         "notes": "",
@@ -119,6 +125,11 @@ def problems(p):
     for group in p.get("verify") or []:
         if not group.get("run"):
             out.append("verify entry without run: %s" % group)
+    pct = (p.get("token_saver") or {}).get("compact_at_percent", 0)
+    if not isinstance(pct, int) or not 0 <= pct <= 100:
+        out.append("token_saver.compact_at_percent must be 0 (off) to 100")
+    if not isinstance((p.get("goal") or {}).get("max_continues", 40), int):
+        out.append("goal.max_continues must be a number")
     if p.get("icons") not in (None, "emoji", "ascii"):
         out.append("icons must be emoji or ascii")
     return out
@@ -151,7 +162,11 @@ def permission_rules(p, plugin_scripts):
     if (p.get("ci") or {}).get("command"):
         allow.append("Bash(%s:*)" % p["ci"]["command"])
     folder = str(Path(p.get("worktree_dir") or "~/autopilot-worktrees").expanduser())
-    return {"additionalDirectories": [folder], "allow": allow}
+    env = {}
+    pct = (p.get("token_saver") or {}).get("compact_at_percent", 0)
+    if pct:
+        env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = str(pct)
+    return {"additionalDirectories": [folder], "allow": allow, "env": env}
 
 
 def apply_permissions(rules, root):
@@ -167,6 +182,10 @@ def apply_permissions(rules, root):
             if rule not in current:
                 current.append(rule)
                 added += 1
+    for key, value in rules.get("env", {}).items():
+        if (data.setdefault("env", {})).get(key) != value:
+            data["env"][key] = value
+            added += 1
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     # Personal permissions never go into the repository.

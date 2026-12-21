@@ -5,7 +5,8 @@ description: Fixes a list of bugs with nobody at the computer, one branch and on
 
 # Fix: one pull request per bug
 
-Read `{refs}/rules.md` first (it defines `{scripts}` and `{refs}`), then `{refs}/team.md`,
+`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
+Read `{refs}/rules.md` first, then `{refs}/team.md`,
 `{refs}/unattended.md` and `{refs}/review.md`. Prefix messages with the role speaking; the
 default voice here is QA (`🐞 Sam: ...`) and the developer.
 
@@ -46,10 +47,11 @@ the profile values it needs, and its bugs.
 2. **Reproduce** (QA): write a test that fails because of the bug, in the style of the
    neighbouring tests. When no test can reach it (pure layout, an external service), write the
    exact reproduction steps and the check that shows it, and say so in the PR. Cannot reproduce:
-   say what was tried, log it with `--review`, open no fix pull request, list it in the report.
+   say what was tried, log it with `--review`, open no fix pull request,
+   `tickets.py stage stopped --note "could not reproduce"`, and list it in the report.
 3. **Root cause** (QA): the symptom is not the cause. Read the code path; use `git log -S` /
    `git blame` to find when it broke. Write the cause, with the file and line, into the run
-   folder's `bug.md`.
+   folder's `bug.md`; commit it; `tickets.py stage fix --next "Fix <the cause> in <file>"`.
 4. **Decide** only when the fix needs a choice: the owner decides (team.md) and logs it. Copy the
    spec already words is used as worded.
 5. **Fix** (dev): at the root cause; shared code may change when that is where the cause is
@@ -63,7 +65,7 @@ the profile values it needs, and its bugs.
    few words, in the profile's PR language, with the suffix, e.g.
    `Fix checkout total when a coupon is removed (autopilot)`.
    `gh pr create --draft --base <base> --head <branch> --title "..." --body-file <file>`
-8. **CI** as `quick` step 9, then `gh pr ready <n>`, `task.py finish fix-<id>`.
+8. **CI** as `quick` step 9, then `gh pr ready <n>`, `tickets.py stage done`, `task.py finish fix-<id>`.
 
 ## 4. Address a review on a fix pull request
 

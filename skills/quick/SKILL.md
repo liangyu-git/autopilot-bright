@@ -8,8 +8,8 @@ description: Takes one change - a screen tweak, a new field, a small feature, a 
 The user gave the request once. The next thing they see is a pull request that passed
 verification, with the decisions the team made. Then you stop.
 
-Read `{refs}/rules.md` first (its first lines say what `{scripts}` and `{refs}` are) and follow
-it the whole way; read `{refs}/team.md` and `{refs}/unattended.md`. The team speaks as itself:
+`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
+Read `{refs}/rules.md` first and follow it the whole way; read `{refs}/team.md` and `{refs}/unattended.md`. The team speaks as itself:
 the captain runs the stages, the dev builds, the reviewer reviews, and the PM, UX designer or
 architect decide when a question of theirs comes up.
 
@@ -39,12 +39,12 @@ choice with `tickets.py decide`.
 
 - Make the change; delete what it replaces. Comments say only why.
 - Add or update tests the way the neighbouring code is tested.
-- Update docs (rules §3). Commit as you go, one thing per commit, in the profile's format.
-- `python3 {scripts}/tickets.py stage build`
+- Update docs (rules §4). Commit as you go, one thing per commit, in the profile's format.
+- `python3 {scripts}/tickets.py stage build --next "Verify with every verify entry"`
 
 ## 5. Verify
 
-Run every `verify` entry of the profile (rules §4). Fix failures caused by the branch and run
+Run every `verify` entry of the profile (rules §5). Fix failures caused by the branch and run
 again; note pre-existing ones.
 
 ## 6. Review
@@ -68,12 +68,12 @@ the commit SHA in the URL. Say what could not be captured and why.
 - Write the body from `{refs}/templates/pr-body.md` (quick: no Plan, no Bug sections) to a file
   with the file tool, then
   `cd <path> && gh pr create --draft --base <base> --head <branch> --title "<title><pr.title_suffix>" --body-file <file>`
-- `python3 {scripts}/tickets.py stage pr --pr <number>`
+- `python3 {scripts}/tickets.py stage pr --pr <number> --next "Run CI on the final head of #<number>"`
 
 ## 9. CI on the final head
 
 Only after every commit is in. Run `ci.command` when set; wait for checks when
-`ci.wait_for_checks` (rules §4). On a failure caused by the branch: fix, push, check again
+`ci.wait_for_checks` (rules §5). On a failure caused by the branch: fix, push, check again
 (at most three rounds, then report). When green: `gh pr ready <n>`, update the Verification
 section (`gh pr edit <n> --body-file <file>`), `tickets.py stage done`.
 

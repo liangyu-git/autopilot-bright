@@ -173,8 +173,61 @@ class PermissionsTest(unittest.TestCase):
             data = json.loads((repo.root / ".claude/settings.local.json").read_text())
             self.assertEqual(len(data["permissions"]["allow"]), len(set(data["permissions"]["allow"])))
             self.assertEqual(repo.git("status", "--porcelain"), "")
+            self.assertEqual(data["env"]["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"], "50")
         finally:
             repo.close()
+
+
+class HooksTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL)
+        self.repo.setup_profile()
+        self.transcript = Path(self.repo.tmp.name) / "session-a.jsonl"
+        command = "python3 /x/scripts/tickets.py new --slug login --mode full --request Add"
+        self.transcript.write_text(json.dumps({"input": {"command": command}}) + "\n")
+        self.repo.script("tickets.py", "new", "--slug", "login", "--mode", "full", "--request", "Add")
+
+    def tearDown(self):
+        self.repo.close()
+
+    def hook(self, name, session="a", **extra):
+        event = {"session_id": session, "cwd": str(self.repo.root),
+                 "transcript_path": str(self.transcript) if session == "a" else ""}
+        event.update(extra)
+        out = self.repo.script("hooks.py", name, stdin=json.dumps(event)).stdout.strip()
+        return json.loads(out) if out.startswith("{") else out
+
+    def test_the_session_that_started_a_run_is_kept_going_until_it_ends(self):
+        blocked = self.hook("stop")
+        self.assertEqual(blocked["decision"], "block")
+        self.assertIn("stage `setup`", blocked["reason"])
+        self.assertEqual(self.hook("stop", session="b"), "")
+        self.assertEqual(self.hook("stop", background_tasks=[{"id": "ci"}]), "")
+        self.repo.script("tickets.py", "stage", "done")
+        self.assertEqual(self.hook("stop"), "")
+
+    def test_the_gate_lets_go_after_its_cap_and_counts_again_after_progress(self):
+        profile = json.loads(self.repo.script("config.py", "show").stdout)
+        profile["goal"] = {"enabled": True, "max_continues": 2}
+        self.repo.script("config.py", "write", stdin=json.dumps(profile))
+        self.assertTrue(self.hook("stop"))
+        self.assertTrue(self.hook("stop"))
+        self.assertEqual(self.hook("stop"), "")
+        self.repo.script("tickets.py", "stage", "prd", "--next", "Write the PRD")
+        self.assertTrue(self.hook("stop"))
+
+    def test_after_a_compaction_the_session_is_told_where_its_run_is(self):
+        self.hook("stop")  # binds the run to session a
+        context = self.hook("after-compact")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("autopilot run `login`", context)
+        self.assertEqual(self.hook("after-compact", session="b"), "")
+        self.assertIn("Keep in the summary", self.hook("pre-compact"))
+
+    def test_hooks_do_nothing_outside_a_repository(self):
+        out = subprocess.run([sys.executable, str(SCRIPTS / "hooks.py"), "stop"],
+                             input=json.dumps({"session_id": "a", "cwd": "/"}),
+                             stdout=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual((out.returncode, out.stdout), (0, ""))
 
 
 class TicketsTest(unittest.TestCase):
@@ -198,7 +251,7 @@ class TicketsTest(unittest.TestCase):
         self.assertTrue(t("next").startswith("E01-S02"))
         self.assertEqual(t("decide", "--by", "ux", "--text", "Use a modal", "--why", "w", "--review"), "D-1")
         self.assertEqual(t("decide", "--by", "architect", "--text", "JWT | cookies"), "D-2")
-        t("stage", "build")
+        t("stage", "build", "--next", "Build E01-S02")
         shown = json.loads(t("show"))
         self.assertEqual(shown["stage"], "build")
         self.assertEqual(shown["decisions"], 2)

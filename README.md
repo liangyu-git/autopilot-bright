@@ -80,7 +80,8 @@ ones a person should confirm first.
 | Your answers (the profile) | `.git/autopilot/profile.json`, or `.autopilot/profile.json` to share with your team | only the shared one |
 | A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | yes, in the pull request |
 | Task worktrees | `~/<repo>-autopilot/<slug>` | no |
-| Permission rules from `init` | `.claude/settings.local.json` | no |
+| Permission rules and the token saver from `init` | `.claude/settings.local.json` | no |
+| Open runs (for the keep-going and compaction hooks) | `.git/autopilot/active/` | no |
 
 ## How a run stays unattended
 
@@ -91,6 +92,24 @@ ones a person should confirm first.
   report the ones that would stop a run (`scripts/rehearse.py`).
 - Optional allow rules cover only reads, commits, pushes to autopilot's own branches, pull
   request commands, the plugin's scripts and your verify commands. Nothing that merges or deletes.
+
+## Staying on track, spending fewer tokens
+
+- **Keep going until done.** Like Claude Code's `/goal`, the plugin's Stop hook keeps the
+  session that started a run working until the run is finished or hits a hard stop. It checks a
+  file, not a model, so it costs no extra tokens. It only watches the session that started the
+  run, gives up after `goal.max_continues` blocks without progress, and lets the session rest
+  while a background command such as CI is running.
+- **Checkpoint every stage.** Each stage ends with its documents committed and the next step
+  written into the run's state. Compaction can happen at any moment without losing anything:
+  afterwards the plugin tells the session which run, stage and next step it was on.
+- **Compact early.** `init` sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50` in your local settings
+  (turn it off with `token_saver.compact_at_percent: 0`), so long runs carry half the context.
+  Claude Code does not let a plugin run `/compact` itself; compacting earlier is the documented
+  way.
+- **Heavy work in subagents.** Each story's build, each review and each critique runs in a
+  subagent that returns a short summary, so the conductor's context stays small.
+- **No terminal at all:** `claude -p "/autopilot-bright:full <idea>" --permission-mode auto`.
 
 ## Develop
 

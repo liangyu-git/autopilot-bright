@@ -5,7 +5,7 @@ description: Checks that autopilot-bright can run unattended in the current repo
 
 # Autopilot doctor
 
-`{scripts}` is the `scripts` folder two levels above this skill's folder.
+`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
 
 1. Run `python3 {scripts}/doctor.py`.
 2. When `unattended` is not ok, run `python3 {scripts}/rehearse.py` and explain each `STOP`:

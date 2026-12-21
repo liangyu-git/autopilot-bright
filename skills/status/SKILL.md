@@ -5,7 +5,7 @@ description: Shows where autopilot-bright stands in the current repository - plu
 
 # Autopilot status
 
-`{scripts}` is the `scripts` folder two levels above this skill's folder.
+`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
 
 1. Run `python3 {scripts}/status.py`.
 2. For a run the user asks about, run `cd <its worktree> && python3 {scripts}/tickets.py show`

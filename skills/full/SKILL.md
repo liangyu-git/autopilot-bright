@@ -5,12 +5,13 @@ description: Runs the whole team from an idea to one draft pull request with nob
 
 # Full: idea to pull request
 
-Read `{refs}/rules.md` first (its first lines define `{scripts}` and `{refs}`), then
+`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
+Read `{refs}/rules.md` first, then
 `{refs}/team.md`, `{refs}/unattended.md` and `{refs}/review.md`. Follow them the whole way.
 Prefix every message with the role speaking (`📋 Iris: ...`).
 
-**State lives on disk.** After every stage: `tickets.py stage <name>`, commit the run folder
-and push. When the session restarts or the context was compacted, find the run
+**State lives on disk.** After every stage: commit the run folder, push, and
+`tickets.py stage <name> --next "<the next concrete step>"` (rules §2). When the session restarts or the context was compacted, find the run
 (`python3 {scripts}/task.py list`, then `tickets.py show` in its worktree) and continue from its
 stage. Never redo a finished stage.
 
@@ -33,7 +34,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 1. The PM explores what the product already does near this idea (screens, routes, modules,
    docs) and writes `prd.md` in the run folder from `{refs}/templates/prd.md`. Every
-   requirement is testable. Unknown facts follow rules §2.
+   requirement is testable. Unknown facts follow rules §3.
 2. The advisor critiques it in a subagent: brief it with the PRD's path, the repository root,
    and: "List what this PRD gets wrong against the product as it exists: overlap with existing
    features, inconsistency with how similar things work today (name the file or screen),
@@ -41,7 +42,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
    request. Decide nothing. At most 10 points."
 3. The PM answers every point in the PRD's **Advisor critique** section (accepted: what
    changed; declined: why) and logs scope decisions. Set the PRD's `status: ready`.
-4. `tickets.py stage prd`; commit the run folder (`docs`-style message in the profile's format); push.
+4. `tickets.py stage prd --next "Stage 2: UX and technical design"`; commit the run folder (`docs`-style message in the profile's format); push.
 
 ## Stage 2: design (ux, architect)
 
@@ -51,8 +52,8 @@ When the request is feedback on a pull request a full run opened, go to **Change
   "no UX design needed" and skip.
 - The architect writes `design.md`: the modules touched, data and API changes, shared code to
   change (with every caller), migrations, performance and security notes, and how it will be
-  tested. Every endpoint or field used has a source (rules §2); list the ones that do not.
-- Each non-obvious choice is a logged decision. `tickets.py stage design`; commit; push.
+  tested. Every endpoint or field used has a source (rules §3); list the ones that do not.
+- Each non-obvious choice is a logged decision. `tickets.py stage design --next "Stage 3: epics and stories"`; commit; push.
 
 ## Stage 3: plan (po)
 
@@ -66,11 +67,11 @@ When the request is feedback on a pull request a full run opened, go to **Change
 - Mark each story `ready` (or `blocked` with the reason when it needs a missing API or fact).
   When every story is blocked, skip to Stage 6 with a documents-only pull request that asks for
   what is missing.
-- `tickets.py stage plan`; commit; push.
+- `tickets.py stage plan --next "Stage 4: build <first story id>"`; commit; push.
 
 ## Stage 4: build (dev, reviewer)
 
-`tickets.py stage build`. Then, until `tickets.py next` prints `none`:
+`tickets.py stage build --next "Build <first story id>"`. Then, until `tickets.py next` prints `none`:
 
 1. `tickets.py mark <id> in-progress`.
 2. **Build** in a subagent (the dev): implement the story in the worktree following its
@@ -83,6 +84,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
    verifies again, pushes.
 4. `tickets.py mark <id> done --note "<tests run, review result>"`, or `blocked --note "<why>"`
    after three failed attempts. A blocked story never stops the others that do not depend on it.
+5. `tickets.py stage build --next "Build <the next story id>"` (or "Stage 5" when none is left).
 
 ## Stage 5: verify everything (captain, reviewer)
 
@@ -90,7 +92,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 - One whole-branch review (`{refs}/review.md` on `origin/<base>...HEAD`), mainly for what
   per-story reviews cannot see: duplication across stories, inconsistent naming, leftovers.
 - Screenshots of every changed screen, as in `quick` step 7.
-- `tickets.py stage verify`.
+- `tickets.py stage verify --next "Stage 6: open the pull request"`.
 
 ## Stage 6: pull request (captain)
 
@@ -100,7 +102,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
   marked for review come first, each tagged with who should confirm it when the profile's
   `pr.mention` names people for that area.
 - `gh pr create --draft --base <base> --head <branch> --title "<title><suffix>" --body-file <file>`;
-  `tickets.py stage pr --pr <n>`.
+  `tickets.py stage pr --pr <n> --next "Stage 7: CI on the final head of #<n>"`.
 
 ## Stage 7: CI (captain)
 

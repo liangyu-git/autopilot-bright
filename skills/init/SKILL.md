@@ -9,8 +9,7 @@ The goal: after this, the user can start `/autopilot-bright:quick`, `:full` or `
 away. Ask as little as possible: every question has a recommended answer first, and a user who
 accepts every recommendation answers one screen.
 
-`{scripts}` is the `scripts` folder two levels above this skill's folder; `{refs}` is the
-`references` folder there. Write both as absolute paths in commands. Speak the user's language.
+`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`. Speak the user's language.
 Use the scratchpad (or the system temp folder) for the scan and draft files, never the repository.
 
 ## 1. Scan
@@ -37,7 +36,8 @@ for confidence (`✓` high, `?` medium or low). Items:
 base branch · branch names · bug-fix branch names · commit format (style, sections, AI trailers)
 · merge method and policy · PR (draft, language, title suffix, template) · verification
 commands · CI (wait for checks, CI command) · task worktree folder, files copied in, setup
-commands · docs to keep current · team.
+commands · docs to keep current · team · keep-going (the run continues until done, like `/goal`)
+· token saver (compact at 50% of the auto-compact window).
 
 ## 3. Ask: one screen in the common case
 
@@ -60,7 +60,8 @@ One `AskUserQuestion` call with these four questions (recommended option first, 
    - add autopilot's rules to `.claude/settings.local.json` (Recommended): show
      `python3 {scripts}/config.py permissions` first; only reads, commits, pushes to the task
      branches, pull request commands, the plugin's scripts and the verify commands, plus the
-     task worktree folder; nothing that merges or deletes; the file stays out of git;
+     task worktree folder; nothing that merges or deletes; the file stays out of git. It also
+     sets the token saver (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) unless it was turned off;
    - I run Claude in auto mode or accept the prompts myself;
    - skip.
 
@@ -113,4 +114,5 @@ Short, in the user's language:
   - `/autopilot-bright:full <idea>`: PRD, epics, stories, every story built, one pull request;
   - `/autopilot-bright:fix <issue links, a label, a bug-list PR or file>`: one pull request per bug;
   - `/autopilot-bright:status`, `:doctor`, `:update`;
-- on a laptop, keep it awake during long runs (macOS: `caffeinate -i`).
+- on a laptop, keep it awake during long runs (macOS: `caffeinate -i`); for a run with no
+  terminal at all: `claude -p "/autopilot-bright:full <idea>" --permission-mode auto`.
