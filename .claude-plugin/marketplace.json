@@ -1,0 +1,16 @@
+{
+  "name": "autopilot-bright",
+  "description": "autopilot-bright: unattended plan-build-review-verify team for Claude Code.",
+  "owner": {
+    "name": "liangyu-git",
+    "url": "https://github.com/liangyu-git"
+  },
+  "plugins": [
+    {
+      "name": "autopilot-bright",
+      "source": "./",
+      "description": "Hand Claude a change, an idea or a bug list and walk away: a named team plans, builds, reviews and verifies it into draft pull requests.",
+      "version": "0.1.0"
+    }
+  ]
+}

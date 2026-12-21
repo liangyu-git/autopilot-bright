@@ -1,0 +1,131 @@
+"""Shared helpers: where the repository and its profile are, the team, and small git calls.
+
+Standard library only, Python 3.8+, so the plugin runs wherever Claude Code runs.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+PROFILE_VERSION = 1
+SHARED_PROFILE = Path(".autopilot") / "profile.json"  # committed, for the whole team
+LOCAL_PROFILE = Path("autopilot") / "profile.json"  # inside the git common dir: every
+# worktree of the clone sees it, and git never commits it
+
+# Role -> default name and icon. Icons are single code points with default emoji
+# presentation and East Asian width W, so every terminal gives them two columns
+# (an icon followed by U+FE0F, such as the airplane, is one column in some terminals).
+TEAM = {
+    "captain": {"name": "Bright", "icon": "\U0001F6EB", "does": "conducts the run, keeps its state, opens the pull request"},
+    "pm": {"name": "Nora", "icon": "\U0001F9ED", "does": "writes the PRD and decides scope"},
+    "advisor": {"name": "Hugo", "icon": "\U0001F989", "does": "critiques the PRD against what the product already does; decides nothing"},
+    "po": {"name": "Iris", "icon": "\U0001F4CB", "does": "splits the work into epics and stories, replans when a change lands"},
+    "ux": {"name": "Mia", "icon": "\U0001F3A8", "does": "decides screens, interaction and copy"},
+    "architect": {"name": "Vivianne", "icon": "\U0001F4D0", "does": "decides technical design, APIs and data"},
+    "dev": {"name": "Jack", "icon": "\U0001F4BB", "does": "builds each story with its tests"},
+    "reviewer": {"name": "Charlie", "icon": "\U0001F50D", "does": "reviews every change independently"},
+    "qa": {"name": "Sam", "icon": "\U0001F41E", "does": "reproduces bugs, finds root causes, proves fixes"},
+}
+
+
+def icon_ok(icon):
+    """Whether an icon takes two columns in every terminal."""
+    return (
+        len(icon) == 1
+        and ord(icon) >= 0x1F300
+        and unicodedata.east_asian_width(icon) == "W"
+    )
+
+
+def git(*args, cwd=None, check=True):
+    p = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+    )
+    if check and p.returncode:
+        raise SystemExit("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
+def repo_root(start=None):
+    root = git("rev-parse", "--show-toplevel", cwd=start, check=False)
+    if not root:
+        raise SystemExit("not inside a git repository")
+    return Path(root)
+
+
+def main_root(start=None):
+    """The main checkout of this clone, also when called from a linked worktree."""
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=start, check=False)
+    if not common:
+        common = str((repo_root(start) / git("rev-parse", "--git-common-dir", cwd=start)).resolve())
+    common = Path(common)
+    return common.parent if common.name == ".git" else repo_root(start)
+
+
+def common_dir(start=None):
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=start, check=False)
+    if not common:
+        common = str((repo_root(start) / git("rev-parse", "--git-common-dir", cwd=start)).resolve())
+    return Path(common)
+
+
+def profile_paths(start=None):
+    return {
+        "local": common_dir(start) / LOCAL_PROFILE,
+        "shared": main_root(start) / SHARED_PROFILE,
+    }
+
+
+def load_profile(start=None, required=True):
+    """The local profile over the shared one, key by key at the top level."""
+    paths = profile_paths(start)
+    merged, found = {}, []
+    for scope in ("shared", "local"):
+        path = paths[scope]
+        if path.is_file():
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            merged.update(data)
+            found.append(scope)
+    if not found:
+        if required:
+            raise SystemExit(
+                "no autopilot profile in this repository; run /autopilot-bright:init first"
+            )
+        return None
+    merged["_scopes"] = found
+    return merged
+
+
+def save_profile(profile, scope, start=None):
+    path = profile_paths(start)[scope]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {k: v for k, v in profile.items() if not k.startswith("_")}
+    data["version"] = PROFILE_VERSION
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+    return path
+
+
+def member(profile, role):
+    """`icon Name` for a role, or `[Name]` when the profile asks for plain text."""
+    entry = dict(TEAM.get(role) or {"name": role, "icon": "\U0001F539"})
+    entry.update(((profile or {}).get("team") or {}).get(role) or {})
+    if (profile or {}).get("icons") == "ascii":
+        return "[%s]" % entry["name"]
+    return "%s %s" % (entry["icon"], entry["name"])
+
+
+def emit(data):
+    json.dump(data, sys.stdout, indent=2, ensure_ascii=False)
+    sys.stdout.write("\n")

@@ -1,0 +1,13 @@
+{
+  "name": "autopilot-bright",
+  "version": "0.1.0",
+  "description": "Hand Claude a change, an idea or a bug list and walk away: a named team plans, builds, reviews and verifies it into draft pull requests. Learns your repository's workflow at install and rehearses every command against your hooks so runs never stop for a click.",
+  "author": {
+    "name": "liangyu-git",
+    "url": "https://github.com/liangyu-git"
+  },
+  "homepage": "https://github.com/liangyu-git/autopilot-bright",
+  "repository": "https://github.com/liangyu-git/autopilot-bright",
+  "license": "MIT",
+  "keywords": ["autopilot", "agents", "workflow", "pull-request", "prd", "code-review", "bug-fix", "unattended"]
+}

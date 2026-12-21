@@ -1,0 +1,237 @@
+"""The autopilot profile of a repository: what init decided, read by every mode.
+
+    python3 config.py defaults --scan scan.json     a recommended profile from a scan
+    python3 config.py write --scope local|shared    validate stdin JSON and save it
+    python3 config.py show                          the profile in effect, merged
+    python3 config.py get <dotted.key>              one value
+    python3 config.py validate                      problems, exit 1 if any
+    python3 config.py permissions [--apply]         the allow rules unattended runs need;
+                                                     --apply merges them into .claude/settings.local.json
+
+local lives in the clone's git directory (every worktree sees it, git never commits it);
+shared is .autopilot/profile.json, committed so the team uses the same answers. Local wins.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import TEAM, common_dir, emit, icon_ok, load_profile, main_root, save_profile  # noqa: E402
+
+STYLES = ("bracket-sections", "conventional", "ticket-prefix", "gitmoji", "plain")
+MERGE_POLICIES = ("ask", "after-ci")
+
+
+def defaults(scan):
+    """Every answer init would recommend, so a user who accepts them answers nothing."""
+    repo = scan.get("repo") or {}
+    root = Path(repo.get("root") or ".")
+    commit = scan.get("commit") or {}
+    style = (commit.get("style") or {}).get("value") or "conventional"
+    detected_branch = (scan.get("branch") or {}).get("value") or ""
+    if detected_branch and "{slug}" in detected_branch:
+        branch = detected_branch.replace("{slug}", "autopilot-{slug}")
+        fix_branch = detected_branch.replace("{slug}", "autopilot-fix-{id}")
+    else:
+        branch, fix_branch = "dev/{user}/autopilot-{slug}", "dev/{user}/autopilot-fix-{id}"
+    verify = []
+    for group in scan.get("commands") or []:
+        cmds = group["commands"]
+        # One entry point per folder when the project has one; else lint, types, tests.
+        for key in ("verify", "check", "ci"):
+            if key in cmds:
+                verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
+                break
+        else:
+            for key in ("lint", "typecheck", "type-check", "test"):
+                if key in cmds:
+                    verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
+    hints = scan.get("rule_hints") or {}
+    ci = (scan.get("ci") or {}).get("value") or {}
+    return {
+        "user": repo.get("user") or "me",
+        "base_branch": (scan.get("base_branch") or {}).get("value") or "main",
+        "branch_template": branch,
+        "fix_branch_template": fix_branch,
+        "commit": {
+            "style": style if style in STYLES else "plain",
+            "sections": commit.get("sections") or [],
+            "ai_attribution": "forbidden" if (commit.get("ai_attribution") or {}).get("value") == "forbidden" else "allowed",
+            "examples": commit.get("examples") or [],
+        },
+        "merge": {
+            "method": (scan.get("merge_method") or {}).get("value") or "squash",
+            "policy": "ask",
+            "delete_branch": True,
+        },
+        "pr": {
+            "draft": True,
+            "language": "en" if hints.get("pr_english") else "auto",
+            "title_suffix": " (autopilot)",
+            "template": scan.get("pr_template"),
+            "mention": [],
+        },
+        "docs_language": "auto",
+        "rules_files": scan.get("rules_files") or [],
+        "verify": verify,
+        "ci": {"wait_for_checks": bool(ci.get("wait_for_checks")), "command": None, "timeout_minutes": 90},
+        "worktree_dir": "~/%s-autopilot" % root.name,
+        "worktree_setup": [],
+        "worktree_copy": [p for p in (".env", ".env.local") if (root / p).is_file()],
+        "docs_to_update": scan.get("docs") or [],
+        "team": {role: {"name": t["name"], "icon": t["icon"]} for role, t in TEAM.items()},
+        "icons": "emoji",
+        "output_dir": ".autopilot",
+        "commit_artifacts": True,
+        "deploy": "never",
+        "paid_calls": "never",
+        "notes": "",
+    }
+
+
+def problems(p):
+    out = []
+    for key in ("base_branch", "branch_template", "fix_branch_template", "commit", "merge", "pr"):
+        if key not in p:
+            out.append("missing " + key)
+    if "{slug}" not in p.get("branch_template", "{slug}"):
+        out.append("branch_template needs {slug}")
+    if "{id}" not in p.get("fix_branch_template", "{id}"):
+        out.append("fix_branch_template needs {id}")
+    for tpl in (p.get("branch_template", ""), p.get("fix_branch_template", "")):
+        if re.search(r"[\s~^:?*\[\\]|\.\.|//|^/|/$", tpl):
+            out.append("not a valid git branch template: " + tpl)
+    if (p.get("commit") or {}).get("style") not in STYLES:
+        out.append("commit.style must be one of " + ", ".join(STYLES))
+    if (p.get("merge") or {}).get("policy") not in MERGE_POLICIES:
+        out.append("merge.policy must be one of " + ", ".join(MERGE_POLICIES))
+    for role, entry in (p.get("team") or {}).items():
+        if role not in TEAM:
+            out.append("unknown team role " + role)
+        elif entry.get("icon") and not icon_ok(entry["icon"]):
+            out.append("icon for %s is not a single wide emoji (terminals would misalign it)" % role)
+        elif not entry.get("name", "x").strip():
+            out.append("empty name for " + role)
+    for group in p.get("verify") or []:
+        if not group.get("run"):
+            out.append("verify entry without run: %s" % group)
+    if p.get("icons") not in (None, "emoji", "ascii"):
+        out.append("icons must be emoji or ascii")
+    return out
+
+
+def permission_rules(p, plugin_scripts):
+    """The narrowest rules that let a run go without a click: the task worktrees as a working
+    folder, reads, commits, pushes to the task branches only, the pull request commands, the
+    plugin's own scripts and the profile's verify commands. Nothing that merges or deletes."""
+    user = p.get("user") or "me"
+    prefixes = []
+    for key in ("branch_template", "fix_branch_template"):
+        tpl = (p.get(key) or "").replace("{user}", user)
+        prefix = re.split(r"\{(slug|id|type)\}", tpl)[0]
+        if prefix and prefix not in prefixes:
+            prefixes.append(prefix)
+    allow = ["Bash(git %s:*)" % c for c in (
+        "status", "diff", "log", "show", "fetch", "rev-parse", "branch --show-current",
+        "worktree list", "add", "commit", "rebase", "restore", "stash", "ls-remote", "check-ref-format")]
+    for prefix in prefixes:
+        for form in ("git push -q -u origin HEAD:", "git push -q origin HEAD:",
+                     "git push -q --force-with-lease origin HEAD:"):
+            allow.append("Bash(%s%s:*)" % (form, prefix))
+    allow += ["Bash(gh pr %s:*)" % c for c in ("view", "list", "checks", "diff", "create", "ready", "comment", "edit")]
+    allow += ["Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh auth status:*)"]
+    allow.append("Bash(python3 %s/:*)" % plugin_scripts)
+    for group in p.get("verify") or []:
+        if group.get("run"):
+            allow.append("Bash(%s:*)" % group["run"])
+    if (p.get("ci") or {}).get("command"):
+        allow.append("Bash(%s:*)" % p["ci"]["command"])
+    folder = str(Path(p.get("worktree_dir") or "~/autopilot-worktrees").expanduser())
+    return {"additionalDirectories": [folder], "allow": allow}
+
+
+def apply_permissions(rules, root):
+    path = root / ".claude" / "settings.local.json"
+    data = {}
+    if path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8") or "{}")
+    perms = data.setdefault("permissions", {})
+    added = 0
+    for key in ("additionalDirectories", "allow"):
+        current = perms.setdefault(key, [])
+        for rule in rules[key]:
+            if rule not in current:
+                current.append(rule)
+                added += 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # Personal permissions never go into the repository.
+    ignored = subprocess.run(["git", "check-ignore", "-q", str(path)], cwd=root).returncode == 0
+    if not ignored:
+        exclude = common_dir(root) / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        with open(exclude, "a", encoding="utf-8") as f:
+            f.write("\n/.claude/settings.local.json\n")
+    return path, added
+
+
+def get(p, dotted):
+    for part in dotted.split("."):
+        if isinstance(p, dict) and part in p:
+            p = p[part]
+        else:
+            raise SystemExit("no such key: " + dotted)
+    return p
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("defaults")
+    d.add_argument("--scan", required=True)
+    w = sub.add_parser("write")
+    w.add_argument("--scope", choices=("local", "shared"), default="local")
+    sub.add_parser("show")
+    g = sub.add_parser("get")
+    g.add_argument("key")
+    sub.add_parser("validate")
+    pm = sub.add_parser("permissions")
+    pm.add_argument("--apply", action="store_true")
+    args = ap.parse_args()
+
+    if args.cmd == "defaults":
+        with open(args.scan, encoding="utf-8") as f:
+            emit(defaults(json.load(f)))
+    elif args.cmd == "write":
+        profile = json.load(sys.stdin)
+        found = problems(profile)
+        if found:
+            raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
+        path = save_profile(profile, args.scope)
+        print("saved %s profile: %s" % (args.scope, path))
+        if args.scope == "shared":
+            print("commit it so the team gets it: git add %s" % path.relative_to(main_root()))
+    elif args.cmd == "show":
+        emit(load_profile())
+    elif args.cmd == "get":
+        value = get(load_profile(), args.key)
+        print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+    elif args.cmd == "permissions":
+        rules = permission_rules(load_profile(), str(Path(__file__).resolve().parent))
+        if args.apply:
+            path, added = apply_permissions(rules, main_root())
+            print("added %d rule(s) to %s" % (added, path))
+        else:
+            emit(rules)
+    elif args.cmd == "validate":
+        found = problems(load_profile())
+        print("\n".join(found) if found else "profile ok")
+        sys.exit(1 if found else 0)
+
+
+if __name__ == "__main__":
+    main()

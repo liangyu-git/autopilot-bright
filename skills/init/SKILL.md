@@ -1,0 +1,116 @@
+---
+name: init
+description: Sets autopilot-bright up in the current repository. Scans how the repository works (commit format, branch names, base branch, merge method, CI, test commands, rules files, Claude hooks), asks the user only what it cannot tell, with a recommended default for everything, names the team, saves the profile, adds the permissions unattended runs need, and rehearses every command a run will use against the repository's hooks. Use when the user says "set up autopilot", "init autopilot", "configure autopilot-bright", or before the first run in a repository; also to change the answers later.
+---
+
+# Set up autopilot-bright in this repository
+
+The goal: after this, the user can start `/autopilot-bright:quick`, `:full` or `:fix` and walk
+away. Ask as little as possible: every question has a recommended answer first, and a user who
+accepts every recommendation answers one screen.
+
+`{scripts}` is the `scripts` folder two levels above this skill's folder; `{refs}` is the
+`references` folder there. Write both as absolute paths in commands. Speak the user's language.
+Use the scratchpad (or the system temp folder) for the scan and draft files, never the repository.
+
+## 1. Scan
+
+```
+python3 {scripts}/scan.py > <scratch>/autopilot-scan.json
+python3 {scripts}/config.py defaults --scan <scratch>/autopilot-scan.json > <scratch>/autopilot-profile.json
+```
+
+When `python3 {scripts}/config.py show` already prints a profile, this is a re-run: start the
+draft from that profile instead of the defaults, and ask only what the user wants to change.
+
+Read every file in the scan's `rules_files` yourself. They may state rules the scan cannot
+parse: a branch pattern in prose, "PRs in English", where tests must run (a container, a server
+over SSH), files that must never be committed, a CI command. Fold what they say into the draft
+(for example a `verify` entry `{"name": "api tests", "cwd": ".", "run": "docker compose run --rm api pytest"}`
+or `ci.command`), and note each one as "from <file>".
+
+## 2. Show what was found
+
+One compact table, one row per item: what autopilot will do, where it came from, and a mark
+for confidence (`✓` high, `?` medium or low). Items:
+
+base branch · branch names · bug-fix branch names · commit format (style, sections, AI trailers)
+· merge method and policy · PR (draft, language, title suffix, template) · verification
+commands · CI (wait for checks, CI command) · task worktree folder, files copied in, setup
+commands · docs to keep current · team.
+
+## 3. Ask: one screen in the common case
+
+One `AskUserQuestion` call with these four questions (recommended option first, marked
+"(Recommended)"):
+
+1. **Settings**: "Use everything above as shown?" Options: use as shown (Recommended) / review
+   each group / review only the `?` items (only when there are some).
+2. **Branch names**: the branch template for autopilot's branches. Options, in order:
+   - the repository's detected pattern with `autopilot-` before the topic, e.g.
+     `dev/{user}/autopilot-{slug}` (Recommended when a pattern was detected);
+   - the detected pattern as is, e.g. `dev/{user}/{slug}`;
+   - `dev/{user}/autopilot-{slug}` (Recommended when nothing was detected) or `autopilot/{slug}`;
+   - `feature/{slug}`.
+   "Other" takes a custom template with `{user}`, `{slug}`, `{type}` (feat/fix). The bug-fix
+   template follows the same choice with `fix-{id}` for the topic.
+3. **Team**: "Use the default team?" Options: use the defaults (Recommended) / rename some.
+   Show the roster with `{refs}/team.md`'s roles.
+4. **Unattended permissions**: "Let runs go without permission prompts?" Options:
+   - add autopilot's rules to `.claude/settings.local.json` (Recommended): show
+     `python3 {scripts}/config.py permissions` first; only reads, commits, pushes to the task
+     branches, pull request commands, the plugin's scripts and the verify commands, plus the
+     task worktree folder; nothing that merges or deletes; the file stays out of git;
+   - I run Claude in auto mode or accept the prompts myself;
+   - skip.
+
+Then, only as chosen:
+- **Review each group** / **the `?` items**: one `AskUserQuestion` per group (commits, merge and
+  PR, verification and CI, worktrees and docs), up to four questions each, the current value as
+  the recommended option. For verification, list the detected commands as options
+  (multi-select) and let "Other" add one.
+- **Rename some**: show the roster and ask the user to reply with the changes in chat, e.g.
+  `captain=Ava, dev=Kim 🦊`. A name may be any text. An icon must pass the check
+  `config.py write` makes (one emoji that terminals draw two columns wide); when one fails, say
+  so and suggest a close one that passes. Offer `icons: ascii` (`[Name]` instead of icons) for
+  terminals that draw no emoji.
+- **Where to keep the answers** (ask only when the repository has other contributors and no
+  shared profile yet): only me (Recommended): local, never committed / the whole team:
+  `.autopilot/profile.json`, committed by the user.
+
+## 4. Save
+
+```
+python3 {scripts}/config.py write --scope local < <scratch>/autopilot-profile.json
+```
+
+(`--scope shared` when chosen; then tell the user to commit `.autopilot/profile.json`.) A
+refusal lists the problems: fix the draft and write again. When `commit_artifacts` is false,
+add `/<output_dir>/runs/` to `.git/info/exclude`.
+
+When the permissions option was chosen: `python3 {scripts}/config.py permissions --apply`.
+
+## 5. Rehearse and check
+
+```
+python3 {scripts}/rehearse.py
+python3 {scripts}/doctor.py
+```
+
+For every `STOP` in the rehearsal: when the profile caused it (a commit format the hook wants
+differently, a base branch the hook requires), fix the profile, save, rehearse again. When a
+repository hook asks on a form that cannot be written more plainly, tell the user which step of a
+run will wait for a click and why; never change the repository's hooks. For every `fail` in
+doctor, say the fix.
+
+## 6. Report
+
+Short, in the user's language:
+- what was set (the table, now final), where the profile lives;
+- the rehearsal result: "runs go unattended" or which steps will stop;
+- how to use it:
+  - `/autopilot-bright:quick <change>`: one change, one pull request;
+  - `/autopilot-bright:full <idea>`: PRD, epics, stories, every story built, one pull request;
+  - `/autopilot-bright:fix <issue links, a label, a bug-list PR or file>`: one pull request per bug;
+  - `/autopilot-bright:status`, `:doctor`, `:update`;
+- on a laptop, keep it awake during long runs (macOS: `caffeinate -i`).

@@ -1,0 +1,379 @@
+"""Read how this repository works, so init asks only what it cannot tell.
+
+    python3 scan.py [--repo DIR] [--no-network]
+
+Prints JSON: each finding has a value, a confidence (high, medium, low) and the evidence it
+came from. Nothing is written. `--no-network` skips the GitHub calls (gh).
+"""
+
+import argparse
+import collections
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import emit, git, repo_root  # noqa: E402
+
+INSTRUCTION_FILES = [
+    "CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md",
+    "docs/CONTRIBUTING.md", ".github/copilot-instructions.md", ".cursorrules",
+    "GEMINI.md", "QUALITY.md", "DEVELOPMENT.md", "docs/development.md",
+]
+PR_TEMPLATES = [
+    ".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md",
+    "docs/pull_request_template.md", "pull_request_template.md",
+]
+CONVENTIONAL = re.compile(
+    r"^(feat|fix|chore|docs|refactor|test|tests|perf|build|ci|style|revert)(\([^)]*\))?!?: \S"
+)
+BRACKET_TAG = re.compile(r"^\[([a-z][a-z-]*)\] \S")
+TICKET = re.compile(r"^[A-Z][A-Z0-9]+-\d+\b")
+GITMOJI = re.compile(r"^(:[a-z_]+:|[\U0001F300-\U0001FAFF☀-➿])")
+AI_TRAILER = re.compile(r"Co-Authored-By: Claude|Generated with \[?Claude|\U0001F916", re.I)
+
+
+def finding(value, confidence, *evidence):
+    return {"value": value, "confidence": confidence, "evidence": [e for e in evidence if e]}
+
+
+def read(root, rel, limit=200_000):
+    try:
+        with open(root / rel, encoding="utf-8", errors="replace") as f:
+            return f.read(limit)
+    except OSError:
+        return ""
+
+
+def gh_json(args, root):
+    if not shutil.which("gh"):
+        return None
+    try:
+        p = subprocess.run(["gh", *args], cwd=root, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, universal_newlines=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return None
+    if p.returncode:
+        return None
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        return None
+
+
+def remote_info(root):
+    url = git("remote", "get-url", "origin", cwd=root, check=False)
+    m = re.search(r"(github\.com|gitlab\.com|bitbucket\.org)[:/]([^/]+)/([^/]+?)(\.git)?$", url)
+    host = m.group(1) if m else ("other" if url else "none")
+    slug = "%s/%s" % (m.group(2), m.group(3)) if m else ""
+    return url, host, slug
+
+
+def default_branch(root, repo_view):
+    head = git("symbolic-ref", "--short", "refs/remotes/origin/HEAD", cwd=root, check=False)
+    if head:
+        return finding(head.split("/", 1)[1], "high", "origin/HEAD points at " + head)
+    if repo_view and repo_view.get("defaultBranchRef"):
+        name = repo_view["defaultBranchRef"]["name"]
+        return finding(name, "high", "GitHub default branch")
+    current = git("rev-parse", "--abbrev-ref", "HEAD", cwd=root, check=False)
+    return finding(current or "main", "low", "no origin/HEAD; using the current branch")
+
+
+def instruction_files(root):
+    found = [rel for rel in INSTRUCTION_FILES if (root / rel).is_file()]
+    # Nested agent instructions one or two levels down (monorepo packages).
+    for pattern in ("*/CLAUDE.md", "*/*/CLAUDE.md", "*/AGENTS.md", "*/*/AGENTS.md"):
+        for p in sorted(root.glob(pattern)):
+            rel = str(p.relative_to(root))
+            if "node_modules" not in rel and rel not in found:
+                found.append(rel)
+    return found
+
+
+def commit_convention(root, base, rules_text):
+    log = git("log", "-200", "--no-merges", "--format=%s%x1f%b%x1e", "origin/" + base,
+              cwd=root, check=False) or git("log", "-200", "--no-merges",
+                                            "--format=%s%x1f%b%x1e", cwd=root, check=False)
+    entries = [e.strip("\n").split("\x1f", 1) for e in log.split("\x1e") if e.strip()]
+    subjects = [e[0] for e in entries]
+    bodies = [e[1] if len(e) > 1 else "" for e in entries]
+    n = len(subjects) or 1
+    counts = collections.Counter()
+    tags = collections.Counter()
+    for s in subjects:
+        if CONVENTIONAL.match(s):
+            counts["conventional"] += 1
+        elif BRACKET_TAG.match(s):
+            counts["bracket-sections"] += 1
+            tags[BRACKET_TAG.match(s).group(1)] += 1
+        elif TICKET.match(s):
+            counts["ticket-prefix"] += 1
+        elif GITMOJI.match(s):
+            counts["gitmoji"] += 1
+        else:
+            counts["plain"] += 1
+    style, hits = counts.most_common(1)[0] if counts else ("plain", 0)
+    evidence = ["%d of the last %d commit subjects look %s" % (hits, len(subjects), style)]
+    sections = []
+    if style == "bracket-sections":
+        # [what] subject, then [why] / [how] paragraphs in the body.
+        body_tags = collections.Counter()
+        for b in bodies:
+            for t in re.findall(r"^\[([a-z][a-z-]*)\] ", b, re.M):
+                body_tags[t] += 1
+        sections = [tags.most_common(1)[0][0]] + [t for t, c in body_tags.most_common() if c >= n / 3]
+        evidence.append("sections in order: " + ", ".join("[%s]" % t for t in sections))
+    hooks = [p for p in (".githooks/commit-msg", ".husky/commit-msg", "lefthook.yml",
+                         "commitlint.config.js", "commitlint.config.cjs", "commitlint.config.ts",
+                         ".commitlintrc", ".commitlintrc.json", ".commitlintrc.yml", ".czrc")
+             if (root / p).exists()]
+    if hooks:
+        evidence.append("enforced by " + ", ".join(hooks))
+    ai = sum(1 for b in bodies if AI_TRAILER.search(b))
+    no_ai = ai == 0 and bool(re.search(r"(no|without|不帶|禁止).{0,20}(AI|Claude).{0,20}(attribution|trailer|co-author)", rules_text, re.I))
+    confidence = "high" if hits / n >= 0.8 or hooks else ("medium" if hits / n >= 0.5 else "low")
+    return {
+        "style": finding(style, confidence, *evidence),
+        "sections": sections,
+        "ai_attribution": finding("forbidden" if no_ai else ("used" if ai else "unknown"),
+                                  "high" if no_ai or ai else "low",
+                                  "%d of %d recent commits carry an AI trailer" % (ai, len(bodies))),
+        "examples": subjects[:5],
+    }
+
+
+def branch_pattern(root, user, rules_text):
+    refs = git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin", cwd=root,
+               check=False).splitlines()
+    names = [r.split("/", 1)[1] for r in refs if "/" in r and not r.endswith("/HEAD")]
+    names = [n for n in names if n not in ("main", "master", "develop", "dev")]
+    two = collections.Counter()
+    one = collections.Counter()
+    for n in names:
+        parts = n.split("/")
+        if len(parts) >= 3:
+            two["%s/{user}/" % parts[0]] += 1
+        if len(parts) >= 2:
+            one[parts[0] + "/"] += 1
+    evidence, value, confidence = [], "", "low"
+    documented = re.search(r"`((?:dev|feature|feat|users?)/<[^>]+>/<[^>]+>)`", rules_text)
+    if documented:
+        value = re.sub(r"<[^>]*(帳號|account|user|name)[^>]*>", "{user}", documented.group(1))
+        value = re.sub(r"<[^>]+>$", "{slug}", value)
+        evidence.append("the repo rules document " + documented.group(1))
+        confidence = "high"
+    elif two and two.most_common(1)[0][1] >= 3:
+        prefix, c = two.most_common(1)[0]
+        value, confidence = prefix + "{slug}", "medium"
+        evidence.append("%d remote branches look like %s<topic>" % (c, prefix))
+    elif one:
+        prefix, c = one.most_common(1)[0]
+        value, confidence = prefix + "{slug}", "medium" if c >= 3 else "low"
+        evidence.append("%d remote branches start with %s" % (c, prefix))
+    if (root / ".claude/hooks").is_dir():
+        for hook in sorted((root / ".claude/hooks").iterdir()):
+            if "branch" in hook.name:
+                evidence.append("a Claude hook guards branch names: .claude/hooks/" + hook.name)
+    return finding(value, confidence, *evidence)
+
+
+def merge_method(repo_api, rules_text):
+    evidence = []
+    if repo_api:
+        allowed = [m for m, key in (("rebase", "allow_rebase_merge"), ("squash", "allow_squash_merge"),
+                                     ("merge", "allow_merge_commit")) if repo_api.get(key)]
+        evidence.append("GitHub allows: " + ", ".join(allowed))
+        if len(allowed) == 1:
+            return finding(allowed[0], "high", *evidence)
+    for method in ("rebase", "squash"):
+        if re.search(r"--%s\b|%s merge|merge.{0,20}%s" % (method, method, method), rules_text, re.I):
+            evidence.append("the repo rules mention %s merges" % method)
+            return finding(method, "medium", *evidence)
+    return finding("squash", "low", *evidence or ["nothing found; squash is the common default"])
+
+
+def recent_checks(root):
+    """How many of the last merged pull requests ran any check: workflow files can exist and
+    still never run (Actions disabled, or a CI that lives somewhere else)."""
+    prs = gh_json(["pr", "list", "--state", "merged", "-L", "8", "--json", "statusCheckRollup"], root)
+    if prs is None:
+        return None
+    return sum(1 for pr in prs if pr.get("statusCheckRollup")), len(prs)
+
+
+def ci_systems(root, repo_api_actions, checks=None):
+    found = []
+    wf = root / ".github/workflows"
+    if wf.is_dir():
+        for p in sorted(wf.glob("*.y*ml")):
+            text = read(root, p.relative_to(root))
+            found.append({"system": "github-actions", "file": str(p.relative_to(root)),
+                          "on_pull_request": bool(re.search(r"\bpull_request\b", text))})
+    for rel, system in ((".gitlab-ci.yml", "gitlab"), ("Jenkinsfile", "jenkins"),
+                        (".circleci/config.yml", "circleci"), ("azure-pipelines.yml", "azure"),
+                        ("bitbucket-pipelines.yml", "bitbucket"), (".buildkite/pipeline.yml", "buildkite"),
+                        (".travis.yml", "travis")):
+        if (root / rel).exists():
+            found.append({"system": system, "file": rel, "on_pull_request": True})
+    enabled = None
+    if repo_api_actions is not None:
+        enabled = repo_api_actions.get("enabled")
+    pr_checks = [f for f in found if f["on_pull_request"]]
+    if checks is not None and checks[1]:
+        ran, total = checks
+        if ran == 0:
+            return finding({"systems": found, "wait_for_checks": False}, "medium",
+                           "none of the last %d merged pull requests ran a check" % total,
+                           "%d CI configuration(s) found" % len(found) if found else "")
+        return finding({"systems": found, "wait_for_checks": True}, "high",
+                       "%d of the last %d merged pull requests ran checks" % (ran, total))
+    if found and enabled is False:
+        return finding({"systems": found, "wait_for_checks": False}, "high",
+                       "workflow files exist but GitHub Actions is disabled")
+    return finding({"systems": found, "wait_for_checks": bool(pr_checks)},
+                   "high" if found else "medium",
+                   "%d CI configuration(s), %d run on pull requests" % (len(found), len(pr_checks))
+                   if found else "no CI configuration found")
+
+
+def package_manager(folder):
+    for lock, pm in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lockb", "bun"),
+                     ("bun.lock", "bun"), ("package-lock.json", "npm")):
+        if (folder / lock).exists():
+            return pm
+    return "npm"
+
+
+def commands(root):
+    """Check commands per project folder: the root and package folders two levels down."""
+    out = []
+    folders = [root] + sorted(
+        p.parent for pat in ("*/package.json", "*/*/package.json", "*/pyproject.toml",
+                             "*/*/pyproject.toml", "*/go.mod", "*/Cargo.toml")
+        for p in root.glob(pat) if "node_modules" not in str(p)
+    )
+    seen = set()
+    for folder in folders:
+        if folder in seen:
+            continue
+        seen.add(folder)
+        rel = "." if folder == root else str(folder.relative_to(root))
+        found = {}
+        pkg = folder / "package.json"
+        if pkg.is_file():
+            try:
+                scripts = json.loads(pkg.read_text(encoding="utf-8")).get("scripts") or {}
+            except ValueError:
+                scripts = {}
+            pm = package_manager(folder if (folder / "pnpm-lock.yaml").exists() or folder == root else root)
+            for name in ("verify", "check", "lint", "typecheck", "type-check", "test", "test:unit",
+                         "test:e2e", "e2e", "build", "format:check"):
+                if name in scripts:
+                    found[name] = "%s run %s" % (pm, name)
+        py = folder / "pyproject.toml"
+        if py.is_file():
+            text = py.read_text(encoding="utf-8", errors="replace")
+            runner = "uv run " if (folder / "uv.lock").exists() else ("poetry run " if "[tool.poetry]" in text else "")
+            if "pytest" in text:
+                found["test"] = runner + "pytest"
+            if "[tool.ruff" in text:
+                found["lint"] = runner + "ruff check ."
+            if "[tool.mypy" in text:
+                found["typecheck"] = runner + "mypy ."
+        if (folder / "go.mod").is_file():
+            found.setdefault("test", "go test ./...")
+            found.setdefault("lint", "go vet ./...")
+        if (folder / "Cargo.toml").is_file():
+            found.setdefault("test", "cargo test")
+            found.setdefault("lint", "cargo clippy -- -D warnings")
+        mk = folder / "Makefile"
+        if mk.is_file():
+            targets = re.findall(r"^([a-zA-Z][\w-]*):", mk.read_text(encoding="utf-8", errors="replace"), re.M)
+            for t in ("ci", "check", "verify", "test", "lint"):
+                if t in targets:
+                    found.setdefault(t, "make " + t)
+        if found:
+            out.append({"folder": rel, "commands": found})
+    containers = [p for p in ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml", "Dockerfile")
+                  if (root / p).exists() or list(root.glob("*/" + p))]
+    return out, containers
+
+
+def claude_setup(root):
+    hooks = []
+    settings = root / ".claude/settings.json"
+    if settings.is_file():
+        try:
+            data = json.loads(settings.read_text(encoding="utf-8"))
+        except ValueError:
+            data = {}
+        for event, entries in (data.get("hooks") or {}).items():
+            for entry in entries:
+                for h in entry.get("hooks") or []:
+                    hooks.append({"event": event, "matcher": entry.get("matcher", ""),
+                                  "command": h.get("command", "")})
+    return {
+        "settings": settings.is_file(),
+        "hooks": hooks,
+        "skills": sorted(p.name for p in (root / ".claude/skills").glob("*")) if (root / ".claude/skills").is_dir() else [],
+    }
+
+
+def tools():
+    names = ("git", "gh", "python3", "node", "pnpm", "npm", "yarn", "bun", "uv", "docker",
+             "go", "cargo", "make", "ssh")
+    return {n: bool(shutil.which(n)) for n in names}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", default=".")
+    ap.add_argument("--no-network", action="store_true")
+    args = ap.parse_args()
+    root = repo_root(args.repo)
+    url, host, slug = remote_info(root)
+    online = host == "github.com" and not args.no_network
+    repo_view = gh_json(["repo", "view", "--json", "defaultBranchRef,visibility,isPrivate"], root) if online else None
+    repo_api = gh_json(["api", "repos/" + slug], root) if online and slug else None
+    actions = gh_json(["api", "repos/%s/actions/permissions" % slug], root) if online and slug else None
+    user = (gh_json(["api", "user"], root) or {}).get("login") if online else None
+    user = user or git("config", "user.name", cwd=root, check=False).split(" ")[0].lower() or "me"
+
+    files = instruction_files(root)
+    rules_text = "\n".join(read(root, f) for f in files)
+    base = default_branch(root, repo_view)
+    cmds, containers = commands(root)
+    report = {
+        "repo": {"root": str(root), "origin": url, "host": host, "slug": slug,
+                 "user": user, "visibility": (repo_view or {}).get("visibility")},
+        "rules_files": files,
+        "pr_template": next((p for p in PR_TEMPLATES if (root / p).is_file()), None),
+        "base_branch": base,
+        "commit": commit_convention(root, base["value"], rules_text),
+        "branch": branch_pattern(root, user, rules_text),
+        "merge_method": merge_method(repo_api, rules_text),
+        "ci": ci_systems(root, actions, recent_checks(root) if online else None),
+        "commands": cmds,
+        "containers": containers,
+        "claude": claude_setup(root),
+        "tools": tools(),
+        "docs": [p for p in ("README.md", "docs", "CHANGELOG.md") if (root / p).exists()],
+        "codeowners": next((p for p in (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+                            if (root / p).is_file()), None),
+        "rule_hints": {
+            "pr_english": bool(re.search(r"PR.{0,40}(English|英文)", rules_text)),
+            "docs_with_change": bool(re.search(r"README.{0,60}(same PR|同一個 PR|update)", rules_text, re.I)),
+            "merge_needs_approval": bool(re.search(r"(merge|合併).{0,40}(approv|同意|點頭|consent)", rules_text, re.I)),
+            "never_on_host": bool(re.search(r"(no|沒有) (node|pnpm|npm)|container", rules_text, re.I)),
+        },
+    }
+    emit(report)
+
+
+if __name__ == "__main__":
+    main()

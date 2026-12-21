@@ -1,0 +1,131 @@
+---
+name: full
+description: Runs the whole team from an idea to one draft pull request with nobody at the computer - the PM writes a PRD and the advisor critiques it, the UX designer and architect decide the design, the product owner splits it into epics and stories, the developer builds every story with tests and an independent review each, then the captain verifies everything, opens the pull request with every decision logged, waits for CI and stops for the user's merge decision. Also handles change mode - feedback on a pull request a run opened, an overridden decision, a new requirement. Use when the user says "full autopilot", "run the whole chain", "write a PRD and build it", gives an idea bigger than one change, or sends feedback on a full run's pull request.
+---
+
+# Full: idea to pull request
+
+Read `{refs}/rules.md` first (its first lines define `{scripts}` and `{refs}`), then
+`{refs}/team.md`, `{refs}/unattended.md` and `{refs}/review.md`. Follow them the whole way.
+Prefix every message with the role speaking (`📋 Iris: ...`).
+
+**State lives on disk.** After every stage: `tickets.py stage <name>`, commit the run folder
+and push. When the session restarts or the context was compacted, find the run
+(`python3 {scripts}/task.py list`, then `tickets.py show` in its worktree) and continue from its
+stage. Never redo a finished stage.
+
+**Keep the conductor's context small.** The captain conducts; each story is built and each
+review is done by a subagent started in the foreground and awaited (never in background).
+Give every subagent the absolute paths it needs (worktree, run folder, story file, rules files,
+`{refs}/rules.md`), the profile values it uses, and what to return: a short summary, the
+commits it made, the verification it ran with results, and any decision it took (it logs them
+itself with `tickets.py decide`).
+
+When the request is feedback on a pull request a full run opened, go to **Change mode**.
+
+## Stage 0: setup (captain)
+
+- Slug from the idea. `python3 {scripts}/task.py start <slug>`; work in the printed path.
+- `python3 {scripts}/tickets.py new --slug <slug> --mode full --request "<verbatim>" --branch <branch> --base <base>`
+- Read the profile's `rules_files`; skim the repository's structure and its README.
+
+## Stage 1: PRD (pm, advisor)
+
+1. The PM explores what the product already does near this idea (screens, routes, modules,
+   docs) and writes `prd.md` in the run folder from `{refs}/templates/prd.md`. Every
+   requirement is testable. Unknown facts follow rules §2.
+2. The advisor critiques it in a subagent: brief it with the PRD's path, the repository root,
+   and: "List what this PRD gets wrong against the product as it exists: overlap with existing
+   features, inconsistency with how similar things work today (name the file or screen),
+   requirements that cannot be tested, missing states, scope that is too big for one pull
+   request. Decide nothing. At most 10 points."
+3. The PM answers every point in the PRD's **Advisor critique** section (accepted: what
+   changed; declined: why) and logs scope decisions. Set the PRD's `status: ready`.
+4. `tickets.py stage prd`; commit the run folder (`docs`-style message in the profile's format); push.
+
+## Stage 2: design (ux, architect)
+
+- The UX designer writes `ux.md` when anything visible changes: screens and states (empty,
+  loading, error, long text, narrow screens), interaction, copy, accessibility, following the
+  repository's existing components and design tokens (name them). No visible change: log
+  "no UX design needed" and skip.
+- The architect writes `design.md`: the modules touched, data and API changes, shared code to
+  change (with every caller), migrations, performance and security notes, and how it will be
+  tested. Every endpoint or field used has a source (rules §2); list the ones that do not.
+- Each non-obvious choice is a logged decision. `tickets.py stage design`; commit; push.
+
+## Stage 3: plan (po)
+
+- Epics: `tickets.py add epic --title "..."`; fill Goal, Requirements (the PRD's R-n it
+  covers), Out of scope.
+- Stories: `tickets.py add story --epic E01 --title "..." [--depends E01-S01]`. Each story is one
+  reviewable slice that leaves the product working: Story, testable Acceptance criteria,
+  **Follows** (the existing code it builds on, by path), Verification. Order them so the
+  riskiest assumption is proved first.
+- Check coverage: every PRD requirement is in at least one story; say so in each epic.
+- Mark each story `ready` (or `blocked` with the reason when it needs a missing API or fact).
+  When every story is blocked, skip to Stage 6 with a documents-only pull request that asks for
+  what is missing.
+- `tickets.py stage plan`; commit; push.
+
+## Stage 4: build (dev, reviewer)
+
+`tickets.py stage build`. Then, until `tickets.py next` prints `none`:
+
+1. `tickets.py mark <id> in-progress`.
+2. **Build** in a subagent (the dev): implement the story in the worktree following its
+   Follows, write its tests, run the verify entries for the folders it touched, fix until they
+   pass, commit in the profile's format (story id in the body), push
+   (`git push -q -u origin HEAD:<branch>`). It writes its plan and a short result into the
+   story file.
+3. **Review** in a second subagent (the reviewer), on the story's commits, per
+   `{refs}/review.md`. The dev fixes what is real (another subagent call with the findings),
+   verifies again, pushes.
+4. `tickets.py mark <id> done --note "<tests run, review result>"`, or `blocked --note "<why>"`
+   after three failed attempts. A blocked story never stops the others that do not depend on it.
+
+## Stage 5: verify everything (captain, reviewer)
+
+- Run every verify entry on the whole branch. Fix what the branch broke.
+- One whole-branch review (`{refs}/review.md` on `origin/<base>...HEAD`), mainly for what
+  per-story reviews cannot see: duplication across stories, inconsistent naming, leftovers.
+- Screenshots of every changed screen, as in `quick` step 7.
+- `tickets.py stage verify`.
+
+## Stage 6: pull request (captain)
+
+- Commit the run folder; push.
+- Body from `{refs}/templates/pr-body.md` with the **Plan** section: the PRD, UX and design
+  documents (linked to the files on the branch) and every story with its status. Decisions
+  marked for review come first, each tagged with who should confirm it when the profile's
+  `pr.mention` names people for that area.
+- `gh pr create --draft --base <base> --head <branch> --title "<title><suffix>" --body-file <file>`;
+  `tickets.py stage pr --pr <n>`.
+
+## Stage 7: CI (captain)
+
+As `quick` step 9. When green: `gh pr ready <n>`, mark the PRD and every epic `done`
+(`status: done` in their headers) in one documents-only commit, push, `tickets.py stage done`.
+
+## Stage 8: finish and report
+
+`python3 {scripts}/task.py finish <slug>`. Report in the user's language: the PR link, what was
+built (stories done, blocked, skipped), the decisions to review, verification and CI, then the
+merge question in its own paragraph.
+
+## Change mode
+
+Input: the pull request (number or link) plus what changed: review comments on it, a decision
+the user overrode ("D-4 should be X"), a changed requirement.
+
+1. Resume: `python3 {scripts}/task.py start <slug>` (it reopens the branch), `git fetch` and
+   rebase onto the base when it moved.
+2. Collect the feedback: `gh pr view <n> --json reviews,comments,body` and the user's message.
+3. The owner of each point decides (team.md); an overridden decision is logged as a new decision
+   that supersedes the old one ("supersedes D-4").
+4. The PO replans: new stories for new work; a story whose decision changed gets a new story that
+   lists the code it supersedes, and one acceptance criterion says that code is deleted.
+5. Build them as Stage 4, verify as Stage 5, push.
+6. Update the PR body (Decisions, Plan, Verification), answer the review with one
+   `gh pr comment <n> --body-file <file>` listing each point and what was done, then CI as
+   Stage 7. Never dismiss or resolve someone's review yourself.

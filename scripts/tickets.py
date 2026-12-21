@@ -1,0 +1,269 @@
+"""A run's records: its state, decisions, epics and stories, as plain files in the branch.
+
+    python3 tickets.py new --slug S --mode quick|full|fix --request TEXT [--branch B --base X]
+    python3 tickets.py stage [--run S] NAME [--note TEXT]
+    python3 tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
+    python3 tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
+    python3 tickets.py mark [--run S] ID draft|ready|in-progress|review|done|blocked|skipped [--note N]
+    python3 tickets.py next [--run S]          the first ready story whose dependencies are done
+    python3 tickets.py show [--run S]          state, stories and counts, as JSON
+    python3 tickets.py runs                    every run in this checkout
+
+Files live in <output_dir>/runs/<slug>/ of the current checkout (the task worktree), so they
+travel with the pull request: run.json, decisions.md, prd.md, epics/, stories/.
+--run may be left out when the checkout holds a single run.
+"""
+
+import argparse
+import datetime
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import TEAM, emit, load_profile, member, repo_root  # noqa: E402
+
+STATUSES = ("draft", "ready", "in-progress", "review", "done", "blocked", "skipped")
+STAGES = ("setup", "prd", "design", "plan", "api-gate", "build", "verify", "pr", "ci", "done",
+          "triage", "fix", "change", "stopped")
+
+
+def now():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def runs_dir():
+    profile = load_profile(required=False) or {}
+    return repo_root() / profile.get("output_dir", ".autopilot") / "runs"
+
+
+def run_dir(slug):
+    base = runs_dir()
+    if slug:
+        path = base / slug
+        if not (path / "run.json").is_file():
+            raise SystemExit("no run %s in %s" % (slug, base))
+        return path
+    found = sorted(p.parent for p in base.glob("*/run.json"))
+    if len(found) != 1:
+        raise SystemExit("name the run with --run (found %d)" % len(found))
+    return found[0]
+
+
+def load(path):
+    with open(path / "run.json", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save(path, state):
+    state["updated_at"] = now()
+    with open(path / "run.json", "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "item"
+
+
+def front(path):
+    """The key: value header between --- lines, and the body."""
+    text = path.read_text(encoding="utf-8")
+    m = re.match(r"---\n(.*?)\n---\n?(.*)", text, re.S)
+    if not m:
+        return {}, text
+    meta = {}
+    for line in m.group(1).splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            meta[k.strip()] = v.strip()
+    return meta, m.group(2)
+
+
+def write_front(path, meta, body):
+    head = "\n".join("%s: %s" % (k, v) for k, v in meta.items())
+    path.write_text("---\n%s\n---\n%s" % (head, body), encoding="utf-8")
+
+
+def items(path):
+    out = []
+    for kind in ("epics", "stories"):
+        for f in sorted((path / kind).glob("*.md")):
+            meta, _ = front(f)
+            meta["file"] = str(f.relative_to(path))
+            meta["kind"] = kind[:-1] if kind == "epics" else "story"
+            out.append(meta)
+    return out
+
+
+def cmd_new(a):
+    path = runs_dir() / a.slug
+    if (path / "run.json").exists():
+        raise SystemExit("run %s already exists" % a.slug)
+    (path / "epics").mkdir(parents=True)
+    (path / "stories").mkdir()
+    state = {"slug": a.slug, "mode": a.mode, "request": a.request, "branch": a.branch,
+             "base": a.base, "stage": "setup", "pr": None, "started_at": now(),
+             "history": [{"at": now(), "stage": "setup", "note": "run started"}]}
+    save(path, state)
+    (path / "decisions.md").write_text(
+        "# Decisions\n\nEvery call the team made without asking. **Review** marks the ones a "
+        "person should confirm.\n\n| ID | By | Decision | Why | Instead of | Review |\n"
+        "|---|---|---|---|---|---|\n", encoding="utf-8")
+    (path / "request.md").write_text("# Request\n\n%s\n" % a.request, encoding="utf-8")
+    print(path)
+
+
+def cmd_stage(a):
+    path = run_dir(a.run)
+    if a.name not in STAGES:
+        raise SystemExit("stage must be one of " + ", ".join(STAGES))
+    state = load(path)
+    state["stage"] = a.name
+    state["history"].append({"at": now(), "stage": a.name, "note": a.note or ""})
+    if a.pr:
+        state["pr"] = a.pr
+    save(path, state)
+    print("%s -> %s" % (state["slug"], a.name))
+
+
+def cell(text):
+    return (text or "").replace("|", "\\|").replace("\n", " ")
+
+
+def cmd_decide(a):
+    path = run_dir(a.run)
+    if a.by not in TEAM:
+        raise SystemExit("--by must be a role: " + ", ".join(TEAM))
+    log = path / "decisions.md"
+    n = len(re.findall(r"^\| D-\d+ ", log.read_text(encoding="utf-8"), re.M)) + 1
+    who = member(load_profile(required=False), a.by)
+    with open(log, "a", encoding="utf-8") as f:
+        f.write("| D-%d | %s | %s | %s | %s | %s |\n" % (
+            n, who, cell(a.text), cell(a.why), cell(a.instead), "**yes**" if a.review else "no"))
+    print("D-%d" % n)
+
+
+def cmd_add(a):
+    path = run_dir(a.run)
+    existing = items(path)
+    if a.kind == "epic":
+        n = sum(1 for i in existing if i["kind"] == "epic") + 1
+        ident = "E%02d" % n
+        f = path / "epics" / ("%s-%s.md" % (ident, slugify(a.title)))
+        meta = {"id": ident, "title": a.title, "status": "draft"}
+        body = "\n# %s %s\n\n## Goal\n\n## Requirements\n\n## Out of scope\n" % (ident, a.title)
+    else:
+        if not a.epic:
+            raise SystemExit("a story needs --epic")
+        n = sum(1 for i in existing if i["kind"] == "story" and i.get("epic") == a.epic) + 1
+        ident = "%s-S%02d" % (a.epic, n)
+        f = path / "stories" / ("%s-%s.md" % (ident, slugify(a.title)))
+        meta = {"id": ident, "title": a.title, "status": "draft", "epic": a.epic,
+                "depends": a.depends or ""}
+        body = ("\n# %s %s\n\n## Story\n\n## Acceptance criteria\n\n## Follows\n\n"
+                "<!-- the existing code this builds on, by path -->\n\n## Plan\n\n## Verification\n" % (ident, a.title))
+    write_front(f, meta, body)
+    print(ident, f.relative_to(repo_root()))
+
+
+def find_item(path, ident):
+    for kind in ("epics", "stories"):
+        for f in (path / kind).glob(ident + "-*.md"):
+            return f
+    raise SystemExit("no item " + ident)
+
+
+def cmd_mark(a):
+    path = run_dir(a.run)
+    if a.status not in STATUSES:
+        raise SystemExit("status must be one of " + ", ".join(STATUSES))
+    f = find_item(path, a.id)
+    meta, body = front(f)
+    meta["status"] = a.status
+    if a.note:
+        body = body.rstrip("\n") + "\n\n- %s %s: %s\n" % (now()[:16], a.status, a.note)
+    write_front(f, meta, body)
+    print("%s %s" % (a.id, a.status))
+
+
+def cmd_next(a):
+    path = run_dir(a.run)
+    stories = [i for i in items(path) if i["kind"] == "story"]
+    done = {s["id"] for s in stories if s["status"] in ("done", "skipped")}
+    for s in stories:
+        deps = [d for d in s.get("depends", "").split(",") if d.strip()]
+        if s["status"] == "ready" and all(d.strip() in done for d in deps):
+            print(s["id"], s["file"])
+            return
+    print("none")
+
+
+def cmd_show(a):
+    path = run_dir(a.run)
+    state = load(path)
+    all_items = items(path)
+    counts = {}
+    for i in all_items:
+        if i["kind"] == "story":
+            counts[i["status"]] = counts.get(i["status"], 0) + 1
+    decisions = (path / "decisions.md").read_text(encoding="utf-8")
+    state["items"] = all_items
+    state["story_counts"] = counts
+    state["decisions"] = len(re.findall(r"^\| D-\d+ ", decisions, re.M))
+    state["decisions_for_review"] = len(re.findall(r"\*\*yes\*\* \|$", decisions, re.M))
+    state["folder"] = str(path)
+    emit(state)
+
+
+def cmd_runs(a):
+    out = []
+    for f in sorted(runs_dir().glob("*/run.json")):
+        s = json.loads(f.read_text(encoding="utf-8"))
+        out.append({k: s.get(k) for k in ("slug", "mode", "stage", "branch", "pr", "updated_at")})
+    emit(out)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("new")
+    p.add_argument("--slug", required=True)
+    p.add_argument("--mode", choices=("quick", "full", "fix"), required=True)
+    p.add_argument("--request", required=True)
+    p.add_argument("--branch", default="")
+    p.add_argument("--base", default="")
+    p = sub.add_parser("stage")
+    p.add_argument("--run")
+    p.add_argument("name")
+    p.add_argument("--note")
+    p.add_argument("--pr", type=int)
+    p = sub.add_parser("decide")
+    p.add_argument("--run")
+    p.add_argument("--by", required=True)
+    p.add_argument("--text", required=True)
+    p.add_argument("--why", default="")
+    p.add_argument("--instead", default="")
+    p.add_argument("--review", action="store_true")
+    p = sub.add_parser("add")
+    p.add_argument("--run")
+    p.add_argument("kind", choices=("epic", "story"))
+    p.add_argument("--title", required=True)
+    p.add_argument("--epic")
+    p.add_argument("--depends")
+    p = sub.add_parser("mark")
+    p.add_argument("--run")
+    p.add_argument("id")
+    p.add_argument("status")
+    p.add_argument("--note")
+    for name in ("next", "show"):
+        p = sub.add_parser(name)
+        p.add_argument("--run")
+    sub.add_parser("runs")
+    a = ap.parse_args()
+    globals()["cmd_" + a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

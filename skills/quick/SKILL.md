@@ -1,0 +1,86 @@
+---
+name: quick
+description: Takes one change - a screen tweak, a new field, a small feature, a bug the user describes - from the request to a reviewed, verified draft pull request with nobody at the computer - its own worktree, plan, code, tests, independent review, screenshots, docs, CI - then stops for the user's merge decision. Use when the user hands over a change that fits one pull request and says "autopilot", "quick", "do it end to end", "just get it done", or leaves the edits to you. For work that needs a PRD, several screens or several stories, use full; for a list of bugs, use fix.
+---
+
+# Quick: one change, one pull request
+
+The user gave the request once. The next thing they see is a pull request that passed
+verification, with the decisions the team made. Then you stop.
+
+Read `{refs}/rules.md` first (its first lines say what `{scripts}` and `{refs}` are) and follow
+it the whole way; read `{refs}/team.md` and `{refs}/unattended.md`. The team speaks as itself:
+the captain runs the stages, the dev builds, the reviewer reviews, and the PM, UX designer or
+architect decide when a question of theirs comes up.
+
+## 1. Start
+
+- Pick a short kebab-case slug from the request.
+- `python3 {scripts}/task.py start <slug>` (add `--base <branch>` only when the request names
+  one). Work only in the printed path from now on.
+- `cd <path> && python3 {scripts}/tickets.py new --slug <slug> --mode quick --request "<the request, verbatim>" --branch <branch> --base <base>`
+
+## 2. Understand
+
+- Read the profile's `rules_files`. Find the code involved (CodeGraph's `codegraph_explore`
+  when the repository has `.codegraph/`, else search), and the **closest existing
+  implementation** of the same kind of thing: that is the pattern to follow.
+- When the request turns out to need a PRD-sized decision (a new area, several screens, a data
+  model), build what is safely in scope, list the rest under **Not done**, and say in the report
+  that `full` fits it.
+
+## 3. Plan
+
+Write the plan into the run folder as `plan.md`: files to change, the pattern followed (by
+path), tests that will prove it, docs to update, screenshots to take. Log each non-obvious
+choice with `tickets.py decide`.
+
+## 4. Build
+
+- Make the change; delete what it replaces. Comments say only why.
+- Add or update tests the way the neighbouring code is tested.
+- Update docs (rules §3). Commit as you go, one thing per commit, in the profile's format.
+- `python3 {scripts}/tickets.py stage build`
+
+## 5. Verify
+
+Run every `verify` entry of the profile (rules §4). Fix failures caused by the branch and run
+again; note pre-existing ones.
+
+## 6. Review
+
+Follow `{refs}/review.md`. Fix what is real, verify again.
+
+## 7. Screenshots
+
+When anything visible changed and the repository can serve its UI: start it the repository's
+way, capture the changed screens at a desktop and a narrow width (a browser tool, Playwright
+or the repository's own screenshot script), look at every picture yourself (a picture that does
+not show the change means the work is not done), commit the useful ones where the repository
+keeps documentation images (else `<output_dir>/runs/<slug>/`), and embed them in the PR with
+the commit SHA in the URL. Say what could not be captured and why.
+
+## 8. Pull request
+
+- Commit the run folder (`<output_dir>/runs/<slug>/`) in its own commit when
+  `commit_artifacts` is true.
+- `cd <path> && git push -q -u origin HEAD:<branch>`
+- Write the body from `{refs}/templates/pr-body.md` (quick: no Plan, no Bug sections) to a file
+  with the file tool, then
+  `cd <path> && gh pr create --draft --base <base> --head <branch> --title "<title><pr.title_suffix>" --body-file <file>`
+- `python3 {scripts}/tickets.py stage pr --pr <number>`
+
+## 9. CI on the final head
+
+Only after every commit is in. Run `ci.command` when set; wait for checks when
+`ci.wait_for_checks` (rules §4). On a failure caused by the branch: fix, push, check again
+(at most three rounds, then report). When green: `gh pr ready <n>`, update the Verification
+section (`gh pr edit <n> --body-file <file>`), `tickets.py stage done`.
+
+## 10. Finish and report
+
+- `python3 {scripts}/task.py finish <slug>`
+- Report in the user's language: the PR link, what changed, screenshots, the decisions (those
+  marked for review first), verification and CI, anything not done. End with the merge question
+  as its own paragraph, e.g. "Merge #12 into main?" Merging is the user's call
+  (unless the profile's `merge.policy` is `after-ci` and they said so for this run).

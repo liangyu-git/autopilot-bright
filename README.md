@@ -1,0 +1,111 @@
+# autopilot-bright
+
+Hand Claude Code a change, an idea or a list of bugs, and walk away. A small named team plans
+it, builds it, reviews it and verifies it, and you come back to draft pull requests with every
+decision written down. You decide whether they merge.
+
+It learns your repository's own workflow when you install it, so it commits, branches, tests
+and opens pull requests the way your team already does. Then it rehearses every command a run
+will use against your repository's Claude Code hooks, so a run does not stop halfway to wait for
+a click.
+
+One plugin, no other skills or frameworks to install. Python 3.8+ standard library only.
+
+## Install
+
+```
+/plugin marketplace add liangyu-git/autopilot-bright
+/plugin install autopilot-bright@autopilot-bright
+```
+
+Then, in the repository you want it to work on:
+
+```
+/autopilot-bright:init
+```
+
+`init` scans the repository and shows what it found. In the common case you answer one screen
+of four questions, each with a recommended answer:
+
+1. use the detected settings as shown, or review them;
+2. the branch names autopilot uses (for example `dev/{user}/autopilot-{slug}`);
+3. the default team, or your own names;
+4. whether to add the narrow permission rules that let runs go without prompts.
+
+## Use
+
+| Command | What you get |
+|---|---|
+| `/autopilot-bright:quick <change>` | One change (a screen tweak, a new field, a small feature) as one reviewed, verified draft pull request. |
+| `/autopilot-bright:full <idea>` | A PRD with a critique, UX and technical design, epics and stories, every story built and reviewed, one pull request. Send feedback later and it runs change mode on the same pull request. |
+| `/autopilot-bright:fix <bugs>` | One pull request per bug, each with a failing test first and its root cause. Bugs can be issue links, a label, a pull request that adds bug documents, a Markdown list, or words. Run it again to pick up new bugs and answer review comments. |
+| `/autopilot-bright:status` | The profile, the team, every task in progress and its stage, open autopilot pull requests. |
+| `/autopilot-bright:doctor` | Checks that runs can go unattended here, and how to fix what cannot. |
+| `/autopilot-bright:update` | Brings the profile up to date after a plugin update. |
+
+## The team
+
+| Role | Default | Owns |
+|---|---|---|
+| Captain | 🛫 Bright | The run: stages, state, the pull request, the report |
+| Product manager | 🧭 Nora | The PRD and scope |
+| Product advisor | 🦉 Hugo | A critique of each PRD against the product as it exists; decides nothing |
+| Product owner | 📋 Iris | Epics, stories, acceptance criteria, replanning |
+| UX designer | 🎨 Mia | Screens, states, interaction, copy |
+| Architect | 📐 Vivianne | Technical design, APIs, data, shared code |
+| Developer | 💻 Jack | Each story and its tests |
+| Reviewer | 🔍 Charlie | An independent review of every change |
+| QA | 🐞 Sam | Reproducing bugs, root causes, proving fixes |
+
+Rename any of them at `init`. Icons are single emoji that every terminal draws two columns
+wide; `icons: ascii` shows `[Name]` instead.
+
+When a step would ask you something, the role that owns that kind of decision decides instead,
+and the decision goes into the run's decisions log. The pull request lists every decision, the
+ones a person should confirm first.
+
+## What it will never do
+
+- Merge, deploy, or push to your base branch. Pull requests open as drafts.
+- Spend money: no API keys, no metered calls, no real paid jobs.
+- Guess an API it has no source for. It skips that part and says so.
+- Change your repository's hooks or shared settings, or bypass a guard.
+- Touch your own checkout: every task has its own git worktree, removed when the pull request
+  is verified.
+
+## Where things live
+
+| What | Where | In git? |
+|---|---|---|
+| Your answers (the profile) | `.git/autopilot/profile.json`, or `.autopilot/profile.json` to share with your team | only the shared one |
+| A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | yes, in the pull request |
+| Task worktrees | `~/<repo>-autopilot/<slug>` | no |
+| Permission rules from `init` | `.claude/settings.local.json` | no |
+
+## How a run stays unattended
+
+- Commands are written so a repository guard can see they are safe: pushes name their
+  destination (`git push -q -u origin HEAD:<task branch>`), API reads are literal, pull request
+  bodies come from files.
+- `init` and `doctor` run every command form through your repository's PreToolUse hooks and
+  report the ones that would stop a run (`scripts/rehearse.py`).
+- Optional allow rules cover only reads, commits, pushes to autopilot's own branches, pull
+  request commands, the plugin's scripts and your verify commands. Nothing that merges or deletes.
+
+## Develop
+
+```
+python3 -m unittest discover -s tests -v
+claude plugin validate .
+```
+
+## Acknowledgements
+
+The way the team splits planning into PRD, design, epics and stories is inspired by the
+[BMad Method](https://github.com/bmad-code-org/BMAD-METHOD). autopilot-bright is an
+independent project, not affiliated with or endorsed by BMad Code, LLC, and contains none of its
+code.
+
+## License
+
+MIT

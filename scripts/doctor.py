@@ -1,0 +1,90 @@
+"""Check that autopilot can run here unattended, and say how to fix what cannot.
+
+    python3 doctor.py [--json]
+
+Each check is ok, warn or fail. Exit code 1 when any check fails.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import emit, git, load_profile, main_root  # noqa: E402
+import config as profile_mod  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+
+
+def run(args, cwd=None, timeout=30):
+    try:
+        p = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, timeout=timeout)
+        return p.returncode, p.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+
+
+def checks(root):
+    out = []
+
+    def add(name, state, detail, fix=""):
+        out.append({"check": name, "state": state, "detail": detail, "fix": fix})
+
+    add("python", "ok" if sys.version_info >= (3, 8) else "fail", sys.version.split()[0],
+        "install Python 3.8 or newer")
+    code, version = run(["git", "--version"])
+    add("git", "ok" if code == 0 else "fail", version, "install git")
+    profile = load_profile(root, required=False)
+    if not profile:
+        add("profile", "fail", "none", "run /autopilot-bright:init")
+        return out
+    found = profile_mod.problems(profile)
+    add("profile", "fail" if found else "ok", "; ".join(found) or "valid (%s)" % "+".join(profile["_scopes"]),
+        "run /autopilot-bright:init again")
+    code, _ = run(["git", "ls-remote", "--exit-code", "--heads", "origin", profile.get("base_branch", "main")], cwd=root)
+    add("origin", "ok" if code == 0 else "fail", "base branch %s reachable" % profile.get("base_branch")
+        if code == 0 else "cannot read origin/%s" % profile.get("base_branch"), "check the remote and your credentials")
+    if shutil.which("gh"):
+        code, text = run(["gh", "auth", "status"], cwd=root)
+        add("gh", "ok" if code == 0 else "fail", "signed in" if code == 0 else text[-200:], "gh auth login")
+    else:
+        add("gh", "fail", "gh is not installed", "install the GitHub CLI: https://cli.github.com")
+    wt = Path(profile.get("worktree_dir") or "~/%s-autopilot" % root.name).expanduser()
+    parent = wt if wt.exists() else wt.parent
+    add("worktrees", "ok" if os.access(parent, os.W_OK) else "fail", str(wt), "choose a writable worktree_dir")
+    for group in profile.get("verify") or []:
+        tool = (group.get("run") or "").split()[0] if group.get("run") else ""
+        if tool and tool not in ("cd", "ssh") and not shutil.which(tool):
+            add("verify: " + group.get("name", tool), "warn", "%s is not on PATH here" % tool,
+                "fine when the command runs it elsewhere (a container, a server); else install it")
+    code, text = run([sys.executable, str(HERE / "rehearse.py"), "--repo", str(root)], cwd=root, timeout=600)
+    last = text.splitlines()[-1] if text else ""
+    add("unattended", "ok" if code == 0 else "warn", last or text[-200:],
+        "see python3 rehearse.py; init offers command forms or allow rules that avoid the stops")
+    if git("status", "--porcelain", cwd=root, check=False):
+        add("checkout", "ok", "your checkout has local changes; autopilot never touches it")
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    root = main_root()
+    results = checks(root)
+    if args.json:
+        emit(results)
+    else:
+        for r in results:
+            print("[%-4s] %-14s %s" % (r["state"], r["check"], r["detail"]))
+            if r["state"] != "ok" and r["fix"]:
+                print("        fix: " + r["fix"])
+    sys.exit(1 if any(r["state"] == "fail" for r in results) else 0)
+
+
+if __name__ == "__main__":
+    main()

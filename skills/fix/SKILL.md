@@ -1,0 +1,82 @@
+---
+name: fix
+description: Fixes a list of bugs with nobody at the computer, one branch and one draft pull request per bug - QA reproduces each bug with a failing test and finds the root cause, the developer fixes it at the cause, the reviewer reviews it, the fix is verified and CI-checked. Input can be GitHub issue links or numbers, an issue label or search, a pull request that adds bug documents, a Markdown bug list, or one bug described in words. Run it again on the same input to pick up new bugs and to address review comments on the fix pull requests. Use when the user says "fix these bugs", "autopilot fix", "rerun the bug fixes", or gives a bug list.
+---
+
+# Fix: one pull request per bug
+
+Read `{refs}/rules.md` first (it defines `{scripts}` and `{refs}`), then `{refs}/team.md`,
+`{refs}/unattended.md` and `{refs}/review.md`. Prefix messages with the role speaking; the
+default voice here is QA (`🐞 Sam: ...`) and the developer.
+
+## 1. Collect the bugs
+
+From the input:
+- **Issue links or numbers**: `gh issue view <n> --json number,title,body,labels,comments,url,state`.
+- **A label or search** (e.g. `label:bug`, "open bugs in the checkout"): `gh issue list --state open --search "<query>" --json number,title,url -L 50`, then view each.
+- **A pull request that adds bug documents**: `gh pr view <n> --json files,headRefName,baseRefName,body`, `git fetch origin <head>`, read each file with `git show origin/<head>:<path>`. Its base is the base for the fixes, unless the user names another.
+- **A Markdown file**: read it. **Words**: one bug.
+
+For each bug keep: an id (the issue number, the document's own id, or a short slug), title,
+steps, expected and actual result, severity, evidence (screenshots, logs), the requirement it
+breaks when given. Out of scope, listed in the report as skipped: closed issues, and items marked
+not a bug, duplicate, won't fix, or "found, not filed".
+
+**Rerun.** For each bug look for its branch's pull request:
+`gh pr list --head <fix branch> --state all --json number,state,reviewDecision,url`.
+- merged or closed: skip;
+- open, with review comments or "changes requested", and every requested reviewer has reviewed:
+  address the review (step 4);
+- open and waiting for review: leave it;
+- none: fix it (steps 2 to 3).
+
+## 2. Plan the work
+
+Group bugs by the area of code they are in. Different areas run in parallel, one subagent per
+area (foreground, all awaited before step 5), at most three at a time so verification does not
+starve the machine; bugs in one area run one after another in that area's subagent, each in its
+own worktree. Never let two subagents use one worktree. Give each subagent this file's steps 3
+and 4, the absolute paths of `{refs}/rules.md`, `{refs}/review.md` and `{refs}/unattended.md`,
+the profile values it needs, and its bugs.
+
+## 3. Fix one bug
+
+1. `python3 {scripts}/task.py start fix-<id> --kind fix --id <id>`; work in the printed path.
+   `python3 {scripts}/tickets.py new --slug fix-<id> --mode fix --request "<bug title and link>" --branch <branch> --base <base>`
+2. **Reproduce** (QA): write a test that fails because of the bug, in the style of the
+   neighbouring tests. When no test can reach it (pure layout, an external service), write the
+   exact reproduction steps and the check that shows it, and say so in the PR. Cannot reproduce:
+   say what was tried, log it with `--review`, open no fix pull request, list it in the report.
+3. **Root cause** (QA): the symptom is not the cause. Read the code path; use `git log -S` /
+   `git blame` to find when it broke. Write the cause, with the file and line, into the run
+   folder's `bug.md`.
+4. **Decide** only when the fix needs a choice: the owner decides (team.md) and logs it. Copy the
+   spec already words is used as worded.
+5. **Fix** (dev): at the root cause; shared code may change when that is where the cause is
+   (logged with `--review` for the architect). The failing test now passes; run the verify
+   entries for the touched folders; commit in the profile's format (the conventional style uses
+   `fix(<scope>): ...`); push `git push -q -u origin HEAD:<branch>`.
+6. **Review**: `{refs}/review.md` on the branch. Fix what is real, verify again, push.
+7. **Pull request**: body from `{refs}/templates/pr-body.md` with the **Bug** and **Root cause**
+   sections and before/after screenshots for visible bugs. When the bug is an issue of this
+   repository, the body says `Fixes #<n>` (it closes when someone merges). Title: the bug in a
+   few words, in the profile's PR language, with the suffix, e.g.
+   `Fix checkout total when a coupon is removed (autopilot)`.
+   `gh pr create --draft --base <base> --head <branch> --title "..." --body-file <file>`
+8. **CI** as `quick` step 9, then `gh pr ready <n>`, `task.py finish fix-<id>`.
+
+## 4. Address a review on a fix pull request
+
+1. `task.py start fix-<id> --kind fix --id <id>` reopens the branch; rebase on the base when it
+   moved.
+2. Read every review and comment: `gh pr view <n> --json reviews,comments` and
+   `gh pr diff <n>`. Each point: fix it, or answer why not (the owner decides, logged).
+3. Verify, review the new commits, push, then one `gh pr comment <n> --body-file <file>` listing
+   each point and what was done. Never resolve or dismiss a review yourself. CI again.
+
+## 5. Report
+
+One table in the user's language: bug, pull request, status (fixed / review addressed / waiting
+for review / could not reproduce / skipped and why), root cause in a few words. Then the
+decisions marked for review, then which pull requests are ready to merge. Merging stays the
+user's call.

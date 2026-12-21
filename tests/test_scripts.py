@@ -1,0 +1,291 @@
+"""The plugin's scripts against throwaway repositories (a bare origin and a clone).
+
+    python3 -m unittest discover -s tests
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import common  # noqa: E402
+import config  # noqa: E402
+
+
+class Repo:
+    """A clone of a bare origin with a few commits, inside its own HOME."""
+
+    def __init__(self, subjects, files=None):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.home.mkdir()
+        self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                    "GIT_COMMITTER_EMAIL": "t@t"}
+        self.origin = base / "origin.git"
+        self.root = base / "app"
+        self.git("init", "-q", "--bare", str(self.origin), cwd=base)
+        self.git("init", "-q", str(self.root), cwd=base)
+        self.git("symbolic-ref", "HEAD", "refs/heads/main")
+        self.git("config", "core.hooksPath", "/dev/null")
+        for rel, text in (files or {}).items():
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        self.git("add", "-A")
+        for s in subjects:
+            self.git("commit", "-q", "--allow-empty", "-m", s)
+        self.git("remote", "add", "origin", str(self.origin))
+        self.git("push", "-q", "origin", "main")
+        self.git("remote", "set-head", "origin", "main")
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", *args], cwd=cwd or self.root, env=self.env, check=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True).stdout.strip()
+
+    def script(self, name, *args, stdin=None, cwd=None, check=True):
+        p = subprocess.run([sys.executable, str(SCRIPTS / name), *args], cwd=cwd or self.root,
+                           env=self.env, input=stdin, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True)
+        if check and p.returncode:
+            raise AssertionError("%s %s failed:\n%s%s" % (name, args, p.stdout, p.stderr))
+        return p
+
+    def scan(self):
+        return json.loads(self.script("scan.py", "--no-network").stdout)
+
+    def setup_profile(self, **changes):
+        profile = config.defaults(self.scan())
+        profile["worktree_dir"] = str(Path(self.tmp.name) / "tasks")
+        profile["user"] = "ana"
+        profile.update(changes)
+        self.script("config.py", "write", "--scope", "local", stdin=json.dumps(profile))
+        return profile
+
+    def close(self):
+        self.tmp.cleanup()
+
+
+CONVENTIONAL = ["feat: add login", "fix(api): handle empty body", "docs: explain setup",
+                "chore: bump deps", "feat(web): dark mode", "test: cover login"]
+
+
+class IconTest(unittest.TestCase):
+    def test_every_default_icon_takes_two_columns(self):
+        for role, entry in common.TEAM.items():
+            self.assertTrue(common.icon_ok(entry["icon"]), role)
+
+    def test_icons_that_misalign_are_refused(self):
+        for icon in ("✈️", "✈", "\U0001F3D7️", "A", "\U0001F468‍\U0001F4BB"):
+            self.assertFalse(common.icon_ok(icon), repr(icon))
+
+    def test_names_render_plain_on_request(self):
+        self.assertEqual(common.member({"icons": "ascii"}, "captain"), "[Bright]")
+        self.assertEqual(common.member({"team": {"dev": {"name": "Jo"}}}, "dev"), "\U0001F4BB Jo")
+
+
+class ScanTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL, {
+            "package.json": json.dumps({"scripts": {"lint": "eslint .", "test": "vitest", "build": "vite build"}}),
+            "pnpm-lock.yaml": "",
+            "CONTRIBUTING.md": "Please do not add AI co-author trailers. No Claude attribution trailer.",
+            ".github/workflows/ci.yml": "on:\n  pull_request:\n",
+        })
+
+    def tearDown(self):
+        self.repo.close()
+
+    def test_reads_the_conventions(self):
+        scan = self.repo.scan()
+        self.assertEqual(scan["base_branch"]["value"], "main")
+        self.assertEqual(scan["commit"]["style"]["value"], "conventional")
+        self.assertEqual(scan["commit"]["ai_attribution"]["value"], "forbidden")
+        self.assertEqual(scan["commands"][0]["commands"]["test"], "pnpm run test")
+        self.assertTrue(scan["ci"]["value"]["wait_for_checks"])
+        self.assertIn("CONTRIBUTING.md", scan["rules_files"])
+
+    def test_bracket_sections_are_read_in_order(self):
+        repo = Repo(["[what] Add x\n\n[why] Because.\n\n[how] So."] * 5)
+        try:
+            commit = repo.scan()["commit"]
+            self.assertEqual(commit["style"]["value"], "bracket-sections")
+            self.assertEqual(commit["sections"], ["what", "why", "how"])
+        finally:
+            repo.close()
+
+    def test_defaults_need_no_answers(self):
+        profile = config.defaults(self.repo.scan())
+        self.assertEqual(config.problems(profile), [])
+        self.assertEqual(profile["verify"][0]["run"], "pnpm run lint")
+        self.assertEqual(profile["merge"]["policy"], "ask")
+        self.assertEqual(profile["team"]["captain"]["name"], "Bright")
+
+
+class ConfigTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL)
+
+    def tearDown(self):
+        self.repo.close()
+
+    def test_local_profile_is_shared_by_worktrees_and_never_committed(self):
+        self.repo.setup_profile()
+        self.assertEqual(self.repo.git("status", "--porcelain"), "")
+        shown = json.loads(self.repo.script("config.py", "show").stdout)
+        self.assertEqual(shown["_scopes"], ["local"])
+
+    def test_bad_answers_are_not_saved(self):
+        profile = config.defaults(self.repo.scan())
+        for change, message in (
+            ({"branch_template": "dev/{user}/x"}, "{slug}"),
+            ({"branch_template": "dev/{user}/a b/{slug}"}, "valid git branch"),
+            ({"team": {"dev": {"name": "Jo", "icon": "✈️"}}}, "icon"),
+            ({"merge": {"method": "rebase", "policy": "always"}}, "merge.policy"),
+        ):
+            bad = dict(profile, **change)
+            p = self.repo.script("config.py", "write", stdin=json.dumps(bad), check=False)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(message, p.stderr)
+
+
+class PermissionsTest(unittest.TestCase):
+    def test_rules_allow_task_pushes_only_and_stay_out_of_git(self):
+        repo = Repo(CONVENTIONAL)
+        try:
+            repo.setup_profile()
+            rules = json.loads(repo.script("config.py", "permissions").stdout)
+            pushes = [r for r in rules["allow"] if "git push" in r]
+            self.assertTrue(pushes)
+            self.assertTrue(all("HEAD:dev/ana/autopilot-" in r for r in pushes), pushes)
+            self.assertFalse([r for r in rules["allow"] if "merge" in r])
+            repo.script("config.py", "permissions", "--apply")
+            repo.script("config.py", "permissions", "--apply")
+            data = json.loads((repo.root / ".claude/settings.local.json").read_text())
+            self.assertEqual(len(data["permissions"]["allow"]), len(set(data["permissions"]["allow"])))
+            self.assertEqual(repo.git("status", "--porcelain"), "")
+        finally:
+            repo.close()
+
+
+class TicketsTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL)
+        self.repo.setup_profile()
+
+    def tearDown(self):
+        self.repo.close()
+
+    def test_a_run_from_request_to_done(self):
+        t = lambda *a: self.repo.script("tickets.py", *a).stdout.strip()  # noqa: E731
+        t("new", "--slug", "login", "--mode", "full", "--request", "Add login")
+        self.assertTrue(t("add", "epic", "--title", "Sign in").startswith("E01"))
+        t("add", "story", "--epic", "E01", "--title", "Form")
+        t("add", "story", "--epic", "E01", "--title", "Session", "--depends", "E01-S01")
+        t("mark", "E01-S01", "ready")
+        t("mark", "E01-S02", "ready")
+        self.assertTrue(t("next").startswith("E01-S01"))
+        t("mark", "E01-S01", "done", "--note", "tests pass")
+        self.assertTrue(t("next").startswith("E01-S02"))
+        self.assertEqual(t("decide", "--by", "ux", "--text", "Use a modal", "--why", "w", "--review"), "D-1")
+        self.assertEqual(t("decide", "--by", "architect", "--text", "JWT | cookies"), "D-2")
+        t("stage", "build")
+        shown = json.loads(t("show"))
+        self.assertEqual(shown["stage"], "build")
+        self.assertEqual(shown["decisions"], 2)
+        self.assertEqual(shown["decisions_for_review"], 1)
+        self.assertEqual(shown["story_counts"], {"done": 1, "ready": 1})
+
+
+class TaskTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL, {".env": "SECRET=1\n", ".gitignore": ".env\n"})
+        self.repo.setup_profile(worktree_copy=[".env"])
+
+    def tearDown(self):
+        self.repo.close()
+
+    def test_start_push_finish(self):
+        started = json.loads(self.repo.script("task.py", "start", "login").stdout)
+        path = Path(started["path"])
+        self.assertEqual(started["branch"], "dev/ana/autopilot-login")
+        self.assertEqual((path / ".env").read_text(), "SECRET=1\n")
+        self.repo.git("commit", "-q", "--allow-empty", "-m", "feat: x", cwd=path)
+        refused = self.repo.script("task.py", "finish", "login", check=False)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("unpushed", refused.stderr)
+        self.repo.git("push", "-q", "origin", "HEAD:dev/ana/autopilot-login", cwd=path)
+        self.repo.git("branch", "-q", "--set-upstream-to", "origin/dev/ana/autopilot-login", cwd=path)
+        self.repo.script("task.py", "finish", "login")
+        self.assertFalse(path.exists())
+        resumed = json.loads(self.repo.script("task.py", "start", "login").stdout)
+        self.assertTrue(resumed["resumed"])
+
+    def test_fix_branches_carry_the_bug_id(self):
+        started = json.loads(self.repo.script("task.py", "start", "bug-42", "--kind", "fix", "--id", "42").stdout)
+        self.assertEqual(started["branch"], "dev/ana/autopilot-fix-42")
+
+
+ASK_BARE_PUSH = """#!/bin/sh
+cmd=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["tool_input"]["command"])')
+case "$cmd" in
+  *"git push"*"HEAD:dev/"*) exit 0 ;;
+  *"git push"*) echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"bare push"}}' ;;
+esac
+"""
+
+
+class RehearseTest(unittest.TestCase):
+    def test_forms_pass_a_hook_that_asks_on_bare_pushes(self):
+        repo = Repo(CONVENTIONAL, {
+            ".claude/hooks/push.sh": ASK_BARE_PUSH,
+            ".claude/settings.json": json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+                {"type": "command", "command": "sh .claude/hooks/push.sh"}]}]}}),
+        })
+        try:
+            repo.setup_profile()
+            p = repo.script("rehearse.py", "--json", check=False)
+            self.assertEqual(p.returncode, 0, p.stdout)
+        finally:
+            repo.close()
+
+    def test_a_hook_that_asks_on_everything_is_reported(self):
+        repo = Repo(CONVENTIONAL, {".claude/settings.json": json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command":
+             "echo '{\"hookSpecificOutput\":{\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"no\"}}'"}]}]}})})
+        try:
+            repo.setup_profile()
+            p = repo.script("rehearse.py", "--json", check=False)
+            self.assertEqual(p.returncode, 1)
+            self.assertGreater(len(json.loads(p.stdout)["stopping"]), 10)
+        finally:
+            repo.close()
+
+
+class StatusDoctorTest(unittest.TestCase):
+    def test_status_and_doctor_run(self):
+        repo = Repo(CONVENTIONAL)
+        try:
+            self.assertIn("not set up", repo.script("status.py").stdout)
+            repo.setup_profile()
+            self.assertIn("Bright", repo.script("status.py").stdout)
+            doctor = repo.script("doctor.py", "--json", check=False)
+            states = {r["check"]: r["state"] for r in json.loads(doctor.stdout)}
+            self.assertEqual(states["profile"], "ok")
+            self.assertEqual(states["origin"], "ok")
+            self.assertEqual(states["unattended"], "ok")
+        finally:
+            repo.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
