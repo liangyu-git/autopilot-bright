@@ -142,14 +142,14 @@ def refuse_merged(a, profile, root, branch, base, path):
 
 
 def fetch(root, *refs):
-    """Fetch from origin. Starts side by side share one clone, and git gives up when another fetch moves
-    the same ref: a moment later there is nothing left to move."""
+    """Fetch from origin. Starts side by side share one clone, and git gives up when another fetch moves the
+    same ref, or while another start is making its worktree: a moment later both are over."""
     for wait in (0.2, 0.5, 1, 2, None):
         p = subprocess.run(["git", "fetch", "-q", "origin", *refs], cwd=str(root), stdout=subprocess.DEVNULL,
                            stderr=subprocess.PIPE, universal_newlines=True)
         if p.returncode == 0:
             return
-        if wait is None or not re.search(r"cannot lock ref|unable to (create|update)|File exists", p.stderr):
+        if wait is None or not re.search(r"cannot lock ref|unable to (create|update)|File exists|bad object worktrees/", p.stderr):
             raise SystemExit("git fetch origin %s failed: %s" % (" ".join(refs), p.stderr.strip()))
         time.sleep(wait)
 
@@ -255,7 +255,8 @@ def cmd_start(a, profile, root):
     from doctor import preflight
     stop, know = preflight(root, dict(profile, base_branch=base), a.language)
     if not stop:
-        fetch(root, base)
+        with locked(common_dir(root) / "autopilot" / "start"):
+            fetch(root, base)
         refuse_merged(a, profile, root, branch, base, path)
     is_there = path.exists() and any(path.iterdir())
     if is_there:
