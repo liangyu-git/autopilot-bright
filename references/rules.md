@@ -21,7 +21,8 @@ the exact lines to type, in their language, ready to paste. Never work around it
 - `{scripts}` and `{refs}` are the plugin's `scripts` and `references` folders; the skill that
   sent you here gives their absolute paths. Run scripts as `sh {scripts}/run <name>.py` with the
   path written out.
-- **The profile** is what `sh {scripts}/run config.py show` prints. Read it once at the start.
+- **The profile** is what `sh {scripts}/run config.py show` prints. Read it once at the start. Its `notes` are what the
+  user wants every run to know (which account to use, what to leave alone): act on them.
 - **When a plugin script does not run** (refused, uv missing, an error it does not explain), stop
   and report it. Never do its work by hand: without `task.py start` there is no task worktree,
   and a branch or an edit would land in the user's own checkout.
@@ -131,7 +132,8 @@ know is not invented:
   "Generated with" line, no robot emoji.
 - **Docs**: when behaviour, setup, configuration or architecture changes, update the profile's
   `docs_to_update` in the same pull request, or say in the PR why none changed.
-- **Pull requests** use the profile's `pr`: draft until verified, `--base` always written, the
+- **Pull requests** use the profile's `pr`: opened as a draft and marked ready once verified (with
+  `pr.draft` false: opened without `--draft`, and there is nothing to mark ready), `--base` always written, the
   title in the `pr.language` (`auto`: the language of the repository's recent PR titles) with
   `pr.title_suffix`, and `pr.template` sections when the repository has a template.
 

@@ -105,7 +105,6 @@ def defaults(scan):
         "merge": {
             "method": (scan.get("merge_method") or {}).get("value") or "squash",
             "policy": "ask",
-            "delete_branch": True,
         },
         "pr": {
             "draft": True,
@@ -114,7 +113,6 @@ def defaults(scan):
             "template": scan.get("pr_template"),
             "mention": [],
         },
-        "docs_language": "auto",
         "rules_files": scan.get("rules_files") or [],
         "verify": verify,
         "ci": {"wait_for_checks": bool(ci.get("wait_for_checks")), "command": None, "timeout_minutes": 90},
