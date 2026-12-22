@@ -25,6 +25,8 @@ README.md and docs/demo from E04-S01.
 
 ## Plan
 
+One page per language in docs/, the same shape as README.md (tests/test_readme.py), one demo each. Two reviewers who wrote none of it read the pages against the English: zh-Hant, zh-Hans, ja, ko; and es, fr, de. About 130 corrections, nearly all taken; the bell now says "to confirm" everywhere, because the team has already decided.
+
 ## Verification
 
 Every Python test class (`python3 -m unittest discover -s tests`, split per class in parallel); `claude plugin validate .`; `claude plugin test .` when hooks/flight changed. `node docs/demo/make.mjs --check`.
