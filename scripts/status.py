@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import TEAM, emit, git, load_profile, main_root, member, run_of_branch  # noqa: E402
+from common import TEAM, current_branch, emit, git, load_profile, main_root, member, run_of_branch  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
@@ -32,7 +32,7 @@ def worktrees(profile, root):
         wt = Path(fields.get("worktree", ""))
         if base.resolve() not in wt.parents:
             continue
-        branch = fields.get("branch", "").replace("refs/heads/", "")
+        branch = current_branch(wt) if wt.is_dir() else ""
         runs = []
         run = run_of_branch(wt / profile.get("output_dir", ".autopilot") / "runs", branch)
         if run:

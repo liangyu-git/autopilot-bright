@@ -157,22 +157,31 @@ def slug(text):
 
 
 def current_branch(cwd=None):
-    return git("symbolic-ref", "--short", "-q", "HEAD", cwd=cwd, check=False)
+    """The branch of a checkout, also in the middle of a rebase; empty when it is on none."""
+    branch = git("symbolic-ref", "--short", "-q", "HEAD", cwd=cwd, check=False)
+    for state in () if branch else ("rebase-merge", "rebase-apply"):
+        f = Path(cwd or ".") / git("rev-parse", "--git-path", state + "/head-name", cwd=cwd, check=False)
+        if f.is_file():
+            branch = re.sub(r"^refs/heads/", "", f.read_text(encoding="utf-8").strip())
+    return branch if branch != "detached HEAD" else ""
 
 
 def run_of_branch(runs, branch):
     """The run of a task: of the runs in `runs`, the one made on this branch. A checkout also holds every
-    run merged before it. After a change of mind a branch may have two: the open one, else the last."""
+    run merged before it. After a change of mind a branch may have two: the open one, else the last. Open is
+    what has a marker: merged records say `pr`, for nothing is committed after CI. On no branch at all a
+    single run is the one."""
     found = []
+    active = common_dir(runs) / "autopilot" / "active" if runs.is_dir() else None
     for f in runs.glob("*/run.json"):
         try:
             state = json.loads(f.read_text(encoding="utf-8"))
         except ValueError:
             continue
-        if branch and state.get("branch") == branch:
-            found.append((state.get("stage") not in ("done", "stopped"), state.get("updated_at") or "",
+        if not branch or state.get("branch") == branch:
+            found.append(((active / (f.parent.name + ".json")).is_file(), state.get("updated_at") or "",
                           f.stat().st_mtime_ns, str(f.parent)))
-    return Path(max(found)[3]) if found else None
+    return Path(max(found)[3]) if found and (branch or len(found) == 1) else None
 
 
 def member(profile, role):

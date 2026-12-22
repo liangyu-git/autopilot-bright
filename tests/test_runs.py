@@ -98,6 +98,36 @@ class WhichRunTest(RunTestCase):
         self.assertEqual(json.loads(self.t("show"))["slug"], "a")
 
 
+    def test_a_run_merged_on_the_same_branch_is_not_taken_for_the_open_one(self):
+        for slug in ("open", "merged"):
+            self.t("new", "--slug", slug, "--mode", "quick", "--request", "x")
+        # Merged records say `pr`, for nothing is committed after CI; only the open run has a marker.
+        self.t("stage", "--run", "merged", "pr", "--next", "x")
+        (self.repo.root / ".git/autopilot/active/merged.json").unlink()
+        record = self.repo.root / ".autopilot/runs/merged/run.json"
+        record.write_text(json.dumps(dict(json.loads(record.read_text()), updated_at="2999-01-01T00:00:00+00:00")))
+        self.assertEqual(json.loads(self.t("show"))["slug"], "open")
+        self.t("stage", "--run", "open", "done")
+        self.assertEqual(json.loads(self.t("show"))["slug"], "merged", "none is open: the last one")
+
+    def test_a_rebase_that_stopped_still_knows_its_run(self):
+        path, branch = self.run_on("login")
+        git = self.repo.git
+        git("checkout", "-q", "--detach", cwd=path)
+        self.assertEqual(json.loads(self.t("show", cwd=path))["slug"], "login")
+        git("checkout", "-q", branch, cwd=path)
+        self.t("new", "--slug", "other", "--mode", "quick", "--request", "x", "--branch", "other", cwd=path)
+        (self.repo.root / "login.txt").write_text("other")
+        git("add", "-A")
+        git("commit", "-q", "-m", "feat: other")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git("rebase", "-q", "main", cwd=path)
+        self.assertEqual(json.loads(self.t("show", cwd=path))["slug"], "login")
+        tasks = json.loads(self.repo.script("status.py", "--json").stdout)["tasks"]
+        self.assertEqual([[r["slug"] for r in t["runs"]] for t in tasks], [["login"]])
+        self.assertTrue(self.start("login")["resumed"])
+
+
 class WhichSessionTest(RunTestCase):
     def marker(self, slug="login"):
         return json.loads((self.repo.root / ".git/autopilot/active" / (slug + ".json")).read_text())
