@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { isRun } from './commands'
 import { announcement, strip, width, work } from './strip'
 import type { Flight, Moment, Stop } from './strip'
 import { WORDS } from './words'
@@ -127,6 +128,18 @@ test('full-width marks take two cells', async () => {
   expect(width('：，、。「」')).toBe(12)
 })
 
+test('a check ran when it is a command, not when a text speaks of it', async () => {
+  const check = 'npm test'
+  for (const command of ['npm test', 'npm test -- --run x | tail -40', 'cd api && npm test', 'cd api\nCI=1 npm test', '(cd api; npm test)', 'timeout 600 npm test']) {
+    if (!isRun(command, check)) throw new Error(command)
+  }
+  for (const command of [
+    'npm test:e2e', 'echo "npm test"', "git commit -m 'fix: run npm test in CI'", 'grep -rn npm test',
+    "sh x/run tickets.py decide --by dev --stdin <<'END_OF_TEXT'\ntext: Keep the\nnpm test\nEND_OF_TEXT",
+  ]) if (isRun(command, check)) throw new Error(command)
+  expect(isRun("cat <<'EOF' > a\nnpm test\nEOF\nnpm test", check)).toBe(true)
+})
+
 const LINE = { text: 'mine 1\nmine 2', isManaged: false, isWorking: true, maxRows: 5, columns: 160 }
 const REST = { ...LINE, isWorking: false }
 
@@ -189,6 +202,8 @@ test('from the run to the landing, until the person who saw it writes', async ($
   await run('cd x && npm test')
   expect(await shows(/亂流/)).toBe(true)
   isFailing = false
+  await run('sh x/run tickets.py decide --by dev --text "npm test stays"')
+  expect(await shows(/亂流/)).toBe(true)
   await $.turn.complete({ reason: 'answer', turnId: '1', answer: '' } as never)
   expect(await shows(/已暫停/, { ...LINE, isWorking: false })).toBe(false)
   await $.turn.complete({ reason: 'aborted', turnId: '1', answer: '' } as never)
