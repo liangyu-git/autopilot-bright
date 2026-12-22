@@ -287,6 +287,32 @@ test('a landing nobody has seen waits longer than a day; a run left in flight do
   }
 })
 
+test('the captain goes by the name the machine gave, or else the team', async ($, on) => {
+  mock.clock(on, { now: START })
+  const held: Record<string, string> = { '/repo/.autopilot/profile.json': JSON.stringify({ team: { captain: { name: 'Ava' } } }) }
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo/.git\n', stderr: '' } }) as never)
+  on('session.id', () => ({ value: 'abc' }) as never)
+  on('config.list', () => ({ value: [] }) as never)
+  on('fs.read', (_, e) => {
+    const text = held[String((e as { path?: string }).path)]
+    if (text === undefined) throw new Error('ENOENT')
+
+    return { value: text } as never
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.tip', () => ({ id: 'own', label: 'Tip', text: '' }) as never)
+  const label = async () => ((await $.ui.tip({} as never)) as { label?: string }).label
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: '/autopilot:quick Add export', wait: false, origin: { kind: 'composer' } } as never)
+  expect(await label()).toBe('Captain Ava')
+  held['/repo/.git/autopilot/profile.json'] = JSON.stringify({ user: 'bob' })
+  expect(await label()).toBe('Captain Ava')
+  held['/repo/.git/autopilot/profile.json'] = JSON.stringify({ team: { captain: { name: 'Kim' } } })
+  expect(await label()).toBe('Captain Kim')
+})
+
 test('news is said whole or not on the route', async () => {
   const news = ['turbulence: fixing a failed check', 'paused: type “continue” to fly on', 'holding: waiting for CI', 'arrived at import']
   for (let columns = 60; columns <= 220; columns += 2) for (const minutes of [0, 3, 60]) {

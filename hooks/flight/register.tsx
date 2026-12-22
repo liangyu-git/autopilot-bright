@@ -102,15 +102,20 @@ const fly = async ($: EngineInterface) => {
   $.ui.invalidate('ui.render')
 }
 
-/** The name the user gave the captain, from the clone's profile. */
+/** The name the captain was given: in the clone's own profile, or else in the one the team shares. */
 const captain = async ($: EngineInterface): Promise<string | undefined> => {
-  try {
-    const profile = JSON.parse(await $.fs.read(file!.replace(/flights\/[^/]+$/, 'profile.json')))
-
-    return profile.team?.captain?.name
-  } catch {
-    return undefined
+  const own = folder!.replace(/flights$/, 'profile.json')
+  for (const path of [own, own.replace(/\.git\/autopilot\/profile\.json$/, '.autopilot/profile.json')]) {
+    const text = await $.fs.read(path).catch(() => '{}')
+    try {
+      const name = JSON.parse(text).team?.captain?.name
+      if (name) return name
+    } catch {
+      // Caught between two writes: the job will do.
+    }
   }
+
+  return undefined
 }
 
 export const register: Register = on => {
