@@ -110,7 +110,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 ## Stage 7: CI (captain)
 
-As `quick` step 9. When green: `gh pr ready <n>`, `tickets.py stage done`; no commit.
+As `quick` step 9, with the table in rules §5; no commit.
 
 ## Stage 8: finish and report
 

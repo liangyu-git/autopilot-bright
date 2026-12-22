@@ -46,7 +46,8 @@ the exact lines to type, in their language, ready to paste. Never work around it
 
   One `key: value` per text, with the option's name as the key; a value may run over several lines.
   Below, `--stdin (next, note)` is short for this form with those keys. Only fixed words without
-  `` ` ``, `$`, `"` or `\` may stand in quotes on the command line.
+  `` ` ``, `$`, `"` or `\` may stand in quotes on the command line. A line of a text that looks like a
+  key (`why: ...`) gets a space before it. When a text contains the line `END_OF_TEXT`, choose another end word.
 - **The run** is the folder `tickets.py new` printed, inside the task worktree.
 - **The team** is the profile's `team`; each role speaks as `icon Name` (or `[Name]` when the
   profile says `icons: ascii`). `{refs}/team.md` says who decides what.
@@ -87,6 +88,9 @@ Every document and record lives in files, so the conversation never has to carry
   report is there. Meanwhile do not poll it, guess its result, do its work or change its files; the
   plugin lets the session rest while it works. A step that says "in a subagent" is over only when
   its report is in. A subagent that ended without a usable report: start it once more, then do the step yourself.
+- **Inside a subagent** all this is different: the end of its turn is its report, and what it left in
+  the background may die with it. It runs commands in the foreground, starts a reviewer with
+  `run_in_background` false, and never waits for CI: it reports, and the conductor waits.
 - Enter the task worktree with `cd <task worktree>` as a command of its own; the shell stays there.
   When a result says the shell was reset, or after a subagent, `cd` again the same way before the
   next command. Never `cd ... && git ...`: Claude Code asks a person about that form.
@@ -138,12 +142,23 @@ know is not invented:
   Read the output; a passing claim needs a passing run.
 - When `ci.command` is set, run it once on the final head. When `ci.wait_for_checks` is true,
   wait for the pull request's checks: `sh {scripts}/run checks.py <n>` in the worktree, started in
-  the background (`run_in_background`, with `timeout` at `ci.timeout_minutes` in milliseconds: without
-  a terminal, Claude Code stops it after 10 minutes otherwise). Then end the turn: Claude is woken when it ends. Exit code 0: passed. 1: failed, with the names and links
-  (`gh run view <run> --log-failed | tail -60` shows why). 3: this repository ran no check here; say so
-  in the pull request, it is no failure. 4: over `ci.timeout_minutes`; report it as still running.
-  5: it says what is wrong. Never use `gh pr checks --watch`: right after a push it fails, or
-  shows the checks of the commit before.
+  the background (`run_in_background`), then end the turn: Claude is woken when it ends. Never use
+  `gh pr checks --watch`: right after a push it fails, or shows the checks of the commit before.
+  Without a terminal Claude Code stops a background command after a while, so give it a `timeout` of
+  `ci.timeout_minutes` plus 10 minutes, in milliseconds. It takes 2 hours at most: for more than 110
+  minutes pass `--minutes 110` and, at exit code 4, start it again until `ci.timeout_minutes` are used up.
+
+  | Exit code | What it means | What to do |
+  |---|---|---|
+  | 0 | every check passed | `gh pr ready <n>`, `tickets.py stage done` |
+  | 1 | a check failed; it prints names and links | `gh run view <run> --log-failed \| tail -60`; fix, push, wait again, three rounds at most, then **stop** |
+  | 3 | no check appeared | read the workflows' `on:` filters. They leave this change out: as 0, and the pull request says that no CI ran and why. Else **stop** |
+  | 4 | over the time limit | **stop**, with the checks that still run |
+  | 5 | it could not find out, and says why | put that right (push, wait for the network) and start it once more; again: **stop** |
+  | 6 | a conflict with the base branch | rebase, solve it, verify, push, wait again; not solvable without a person: **stop** |
+
+  **Stop** here means: the pull request stays a draft, `tickets.py stage stopped --stdin (note: what is
+  open)`, and the report says it with the line that goes on. Then finish as after a green CI.
 - A failure in a file the branch does not touch is pre-existing: say so in the PR, do not fix
   it in this branch.
 - An environment problem (a missing dependency, a tool that will not start) is fixed within the

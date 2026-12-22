@@ -6,7 +6,8 @@ review runs in a fresh subagent so it is not anchored on the author's reasoning.
 1. Write the diff to the run folder's `tmp/`, which is never committed:
    `git diff origin/<base>...HEAD > <run folder>/tmp/review.diff` (for one story, the
    story's commits only).
-2. Start one subagent with this brief, paths filled in, and wait for its report (rules §2):
+2. Start one subagent with this brief, paths filled in, and wait for its report (rules §2; inside a
+   subagent, with `run_in_background` false):
 
    > You are the reviewer. Read the change at `<diff file>` and the repository rules in
    > `<rules files, absolute paths>`. The change must do this: `<the story's acceptance criteria,
