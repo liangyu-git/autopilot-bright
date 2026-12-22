@@ -53,8 +53,12 @@ const load = async ($: EngineInterface) => {
     const read = JSON.parse(text) as Flight
     if (read.version !== 1 || !Array.isArray(read.view?.stops)) return clear()
     // A run that was left behind days ago is no news.
-    if ((await $.clock.now()) - read.updated > DAY_MS && !isWorking) return clear()
+    // A landing waits as long as nobody has seen it.
+    const hasEnded = read.view.phase === 'landed' || read.view.phase === 'stopped'
+    if (!hasEnded && (await $.clock.now()) - read.updated > DAY_MS && !isWorking) return clear()
     if (flight && flight.started !== read.started) clear()
+    // A check that failed and was left as it is belongs to its stage; the next one starts calm.
+    if (flight?.view.stage !== read.view.stage) isRough = false
     flight = read
     if (!isOver()) seenAt = undefined
   } catch {
@@ -215,7 +219,7 @@ export const register: Register = on => {
       columns: e.props.columns - 4,
       isStill: isStill || flight.still,
       isRough,
-      isPaused: isCut && !isWorking,
+      isPaused: (isCut || flight.resting === true) && !isWorking,
       isApplauded: seenAt !== undefined && now - seenAt <= APPLAUSE_MS,
     })
 

@@ -161,7 +161,7 @@ know is not invented:
   | Exit code | What it means | What to do |
   |---|---|---|
   | 0 | every check passed | `gh pr ready <n>`, `tickets.py stage done` |
-  | 1 | a check failed; it prints names and links | `gh run view <run> --log-failed \| tail -60`; fix, push, wait again, three rounds at most, then **stop** |
+  | 1 | a check failed; it prints names and links | `tickets.py stage fix --stdin (next)`, `gh run view <run> --log-failed \| tail -60`; fix, verify, push, `tickets.py stage pr --stdin (next)`, wait again; three rounds at most, then **stop** |
   | 3 | no check appeared | read the workflows' `on:` filters. They leave this change out: as 0, and the pull request says that no CI ran and why. Else **stop** |
   | 4 | over the time limit | **stop**, with the checks that still run |
   | 5 | it could not find out, and says why | put that right (push, wait for the network) and start it once more; again: **stop** |

@@ -568,6 +568,20 @@ class FlightTest(unittest.TestCase):
         self.t("stage", "--run", "b", "pr", "--pr", "8", "--next", "x")
         self.assertEqual(self.view()["phase"], "hold")
 
+    def test_the_plane_never_flies_back(self):
+        self.t("new", "--slug", "q", "--mode", "quick", "--request", "Add")
+        legs = []
+        for args in (["build"], ["verify"], ["review"], ["pr"], ["pr", "--pr", "7"], ["fix"], ["pr"]):
+            self.t("stage", *args, "--next", "x")
+            legs.append(self.view()["leg"][0])
+        self.assertEqual(legs, sorted(legs))
+
+    def test_a_session_at_rest_is_noted(self):
+        self.t("new", "--slug", "q", "--mode", "quick", "--request", "Add")
+        for tasks, resting in (([], True), ([{"id": "1", "type": "shell"}], False), ([], True)):
+            self.repo.script("hooks.py", "stop", stdin=json.dumps({"session_id": "s-1", "background_tasks": tasks}))
+            self.assertEqual(json.loads(self.file.read_text())["resting"], resting)
+
     def test_no_session_or_switched_off_writes_nothing_and_a_broken_file_stops_nothing(self):
         self.t("new", "--slug", "a", "--mode", "quick", "--request", "Add")
         self.file.write_text("{ broken")

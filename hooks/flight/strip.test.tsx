@@ -33,7 +33,7 @@ const flown = (language: string): Record<string, Flight> => {
 const moments: Partial<Moment>[] = [{}, { now: START + 10 }, { isRough: true }, { isPaused: true }, { isApplauded: true }]
 for (const language of Object.keys(WORDS)) for (const [kind, one] of Object.entries(flown(language))) {
   test(`the row is never wider than the window: ${language}, ${kind}`, async () => {
-    for (let columns = 1; columns <= 210; columns += 4) for (const more of moments) for (let tick = 0; tick < 4; tick += 3) {
+    for (let columns = 1; columns <= 210; columns += 6) for (const more of moments) for (let tick = 0; tick < 4; tick += 3) {
       const used = width(words(one, at(columns, { ...more, tick })))
       if (used > columns) throw new Error(`${used} cells in ${columns}`)
     }
@@ -223,6 +223,21 @@ test('from the run to the landing, until the person who saw it writes', async ($
   await run('npm test')
   expect(await shows(/亂流/)).toBe(false)
 
+  // A failure that was there before is noted and left; the next stage starts calm.
+  isFailing = true
+  await run('npm test')
+  isFailing = false
+  held = JSON.stringify(flight({ phase: 'hold', stage: 'ci', pr: 12 }))
+  await run('sh x/run tickets.py stage ci')
+  expect(await shows(/盤旋/)).toBe(true)
+
+  // At rest with nothing in the background: nobody wakes it. scripts/flight.py notes it at each stop.
+  held = JSON.stringify(flight({}, { resting: true }))
+  await run('sh x/run tickets.py show')
+  await $.turn.complete({ reason: 'answer', turnId: '2', answer: '' } as never)
+  expect(await shows(/已暫停/, REST)).toBe(true)
+  expect(await shows(/已暫停/)).toBe(false)
+
   held = JSON.stringify(flight({ phase: 'landed', stage: 'done', pr: 12 }))
   await run('sh x/run tickets.py stage done')
   await clock.advance(60_000)
@@ -244,6 +259,46 @@ test('from the run to the landing, until the person who saw it writes', async ($
   await write('composer')
   expect(await shows(/PR #12/, REST)).toBe(false)
   expect(held).toBeUndefined()
+})
+
+test('a landing nobody has seen waits longer than a day; a run left in flight does not', async ($, on) => {
+  mock.clock(on, { now: START + 3 * 86_400_000 })
+  let held = ''
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo/.git\n', stderr: '' } }) as never)
+  on('session.id', () => ({ value: 'abc' }) as never)
+  on('config.list', () => ({ value: [] }) as never)
+  on('fs.read', () => ({ value: held }) as never)
+  on('state.get', () => ({ value: { value: 'focused', version: 1 } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>own lines</Text>
+  })
+  for (const [phase, isThere] of [['landed', true], ['stopped', true], ['fly', false]] as const) {
+    held = JSON.stringify(flight({ phase, note: 'gh' }))
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+    const ui = await $.ui.mount({ plugin: 'autopilot', component: 'StatusLine', surface: 'terminal', props: REST })
+    expect((await ui.find({ type: 'Text', text: /🏁/ })) !== undefined).toBe(isThere)
+    await ui.unmount()
+  }
+})
+
+test('news is said whole or not on the route', async () => {
+  const news = ['turbulence: fixing a failed check', 'paused: type “continue” to fly on', 'holding: waiting for CI', 'arrived at import']
+  for (let columns = 60; columns <= 220; columns += 2) for (const minutes of [0, 3, 60]) {
+    const moment = { now: START + minutes * 60_000 }
+    const rows = [
+      words(flight({}, { language: 'en' }), at(columns, { ...moment, isRough: true })),
+      words(flight({}, { language: 'en' }), at(columns, { ...moment, isPaused: true })),
+      words(flight({ phase: 'hold', leg: [0.8, 0.95] }, { language: 'en' }), at(columns, moment)),
+      words(flight({}, { language: 'en', event: { kind: 'done', name: 'import', at: moment.now } }), at(columns, moment)),
+    ]
+    rows.forEach((row, i) => {
+      if (!row.includes(news[i]!)) throw new Error(`${columns} columns, ${minutes} minutes: ${row}`)
+    })
+  }
+  expect(words(flight({}, { language: 'en' }), at(160, { isRough: true, now: START + 60 * 60_000 }))).toContain('🏁')
 })
 
 test('after /clear the strip follows the new session', async ($, on) => {

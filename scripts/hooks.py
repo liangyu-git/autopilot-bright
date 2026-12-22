@@ -181,6 +181,9 @@ def main():
         sys.argv[1] if len(sys.argv) > 1 else "")
     if handler and SESSION:
         try:
+            if handler is stop:
+                import flight  # only here: the other hooks stay quick
+                flight.rest(SESSION, not event.get("background_tasks"))
             handler(event)
         except (Exception, SystemExit):  # a broken hook must never trap the session
             pass

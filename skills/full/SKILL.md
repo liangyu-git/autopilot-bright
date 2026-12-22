@@ -93,11 +93,11 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 ## Stage 5: verify everything (captain, reviewer)
 
+- `tickets.py stage verify --next "Verify and review the whole branch, then stage 6"`.
 - Run every verify entry on the whole branch. Fix what the branch broke.
 - One whole-branch review (`{refs}/review.md` on `origin/<base>...HEAD`), mainly for what
   per-story reviews cannot see: duplication across stories, inconsistent naming, leftovers.
 - Screenshots of every changed screen, as in `quick` step 7.
-- `tickets.py stage verify --next "Stage 6: open the pull request"`.
 
 ## Stage 6: pull request (captain)
 
