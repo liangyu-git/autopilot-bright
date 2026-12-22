@@ -14,7 +14,7 @@
 
 Files live in <output_dir>/runs/<slug>/ of the current checkout (the task worktree), so they
 travel with the pull request: run.json, decisions.md, prd.md, epics/, stories/.
---run may be left out when the checkout holds a single run.
+--run may be left out: the run made on the current branch is meant.
 
 While a run is open it has a marker in the clone's git directory (autopilot/active/<slug>.json):
 the plugin's Stop hook keeps the session that started the run going until the run is done or
@@ -32,7 +32,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flight  # noqa: E402
-from common import TEAM, common_dir, emit, load_profile, member, repo_root  # noqa: E402
+from common import (TEAM, common_dir, current_branch, emit, load_profile, member, repo_root,  # noqa: E402
+                    run_of_branch)
 
 STATUSES = ("draft", "ready", "in-progress", "review", "done", "blocked", "skipped")
 STAGES = ("setup", "prd", "design", "plan", "api-gate", "build", "review", "verify", "pr", "ci", "done",
@@ -55,10 +56,12 @@ def run_dir(slug):
         if not (path / "run.json").is_file():
             raise SystemExit("no run %s in %s" % (slug, base))
         return path
-    found = sorted(p.parent for p in base.glob("*/run.json"))
-    if len(found) != 1:
-        raise SystemExit("name the run with --run (found %d)" % len(found))
-    return found[0]
+    found = run_of_branch(base, current_branch())
+    if not found:
+        slugs = sorted(p.parent.name for p in base.glob("*/run.json"))
+        raise SystemExit("no run was made on this branch; name the run with --run (%s)"
+                         % (", ".join(slugs) or "there is none here"))
+    return found
 
 
 def load(path):
@@ -148,7 +151,7 @@ def cmd_new(a):
     (path / "stories").mkdir()
     (path / "tmp").mkdir()  # scratch space, never committed
     (path / "tmp" / ".gitignore").write_text("*\n", encoding="utf-8")
-    state = {"slug": a.slug, "mode": a.mode, "request": a.request, "branch": a.branch,
+    state = {"slug": a.slug, "mode": a.mode, "request": a.request, "branch": a.branch or current_branch(),
              "base": a.base, "language": a.language, "stage": "setup", "pr": None, "started_at": now(),
              "next": "Read the repository rules and start the first stage.",
              "history": [{"at": now(), "stage": "setup", "note": "run started"}]}

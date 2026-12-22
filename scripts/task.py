@@ -138,7 +138,7 @@ def cmd_list(a, profile, root):
     for block in git("worktree", "list", "--porcelain", cwd=root).split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
         wt = Path(fields.get("worktree", ""))
-        if base in wt.parents:
+        if base.resolve() in wt.parents:
             out.append({"slug": wt.name, "path": str(wt),
                         "branch": fields.get("branch", "").replace("refs/heads/", ""),
                         "dirty": bool(git("status", "--porcelain", cwd=wt, check=False)),
