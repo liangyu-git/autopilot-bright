@@ -6,13 +6,14 @@
     sh run task.py path <slug>
 
 start makes <worktree_dir>/<slug> on a new branch from origin/<base> (or on the branch when it
-already exists, to resume), copies the profile's untracked files (worktree_copy, e.g. .env)
+already exists, to resume; a merged one is refused, with a name that is free), copies the profile's untracked files (worktree_copy, e.g. .env)
 and runs its worktree_setup commands there. It prints JSON with the path and the branch.
 finish refuses a worktree with uncommitted or unpushed work unless --force.
 """
 
 import argparse
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import common_dir, emit, git, load_profile, main_root, slug  # noqa: E402
+from scan import gh_json  # noqa: E402
 from tickets import take_over  # noqa: E402
 
 
@@ -39,12 +41,71 @@ def branch_name(profile, slug, kind, ident):
     return name
 
 
+def merged(root, branch, base):
+    """How the branch's work reached the base already (a sentence), or None: it did not, or nobody can tell."""
+    tip = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False) or git(
+        "ls-remote", "--heads", "origin", branch, cwd=root, check=False).split("\t")[0]
+    if not tip:
+        return None
+    for pr in gh_json(["pr", "list", "--head", branch, "--state", "merged", "--json", "number,headRefOid"], root) or []:
+        if tip == pr["headRefOid"] or in_history(root, tip, pr["headRefOid"]):
+            return "its pull request #%d was merged" % pr["number"]
+    target = "origin/" + base
+    # A merge commit keeps the commits beside the base's own line; a rebase leaves copies of them. A
+    # branch without a commit of its own is neither: it is a start that was cut short.
+    if in_history(root, tip, target):
+        line = git("rev-list", "--first-parent", target, cwd=root, check=False).split()
+        return None if tip in line else "it was merged into " + base
+    left = git("cherry", target, tip, cwd=root, check=False).splitlines()
+    return "its commits are in %s already" % base if left and all(x.startswith("-") for x in left) else None
+
+
+def in_history(root, commit, target):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, target], cwd=str(root),
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def recorded(root, profile, name, base):
+    """Whether the base holds the records of a run with this name."""
+    rel = "%s/runs/%s/run.json" % ((profile.get("output_dir") or ".autopilot").strip("/"), name)
+    return bool(git("rev-parse", "--verify", "-q", "origin/%s:%s" % (base, rel), cwd=root, check=False))
+
+
+def exists(root, branch):
+    return bool(git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
+                or git("ls-remote", "--heads", "origin", branch, cwd=root, check=False))
+
+
+def refuse_merged(a, profile, root, branch, base, path):
+    """More work on a merged branch would never reach the base: name a start that is free."""
+    why = merged(root, branch, base)
+    if not why and not path.exists() and not exists(root, branch) and recorded(root, profile, a.slug, base):
+        why = "%s holds the records of a finished run with that name" % base
+    if not why:
+        return
+    for n in range(2, 1000):
+        name, ident = "%s-%d" % (a.slug, n), "%s-%d" % (a.id or a.slug, n)
+        other = "%s-%d" % (a.branch, n) if a.branch else branch_name(profile, name, a.kind, ident if a.id else None)
+        if not (worktree_dir(profile, root) / name).exists() and not exists(root, other) \
+                and not recorded(root, profile, name, base):
+            break
+    again = "task.py start " + name + (" --kind fix" if a.kind == "fix" else "") + (
+        " --id " + shlex.quote(ident) if a.id else "") + (" --base " + a.base if a.base else "") + (
+        " --branch " + other if a.branch else "")
+    first = "First, outside that folder: task.py finish %s. Then: " % a.slug if path.exists() else "Start with a free name: "
+    raise SystemExit("autopilot did not start %s: %s, so new work on %s would be lost. %s%s"
+                     % (a.slug, why, branch, first, again))
+
+
 def cmd_start(a, profile, root):
     base = a.base or profile.get("base_branch") or "main"
     branch = a.branch or branch_name(profile, a.slug, a.kind, a.id)
     path = worktree_dir(profile, root) / a.slug
     from doctor import preflight
     stop, know = preflight(root, dict(profile, base_branch=base))
+    if not stop:
+        git("fetch", "-q", "origin", base, cwd=root)
+        refuse_merged(a, profile, root, branch, base, path)
     take_over(a.slug)
     if path.exists():
         # The work so far is there: say what is wrong, and let the run go as far as it can.
@@ -55,7 +116,6 @@ def cmd_start(a, profile, root):
                          + "\nStop here and tell the user this. Do not start with another base branch or remote "
                            "instead: which one is right is the user's to say.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    git("fetch", "-q", "origin", base, cwd=root)
     local = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
     remote = git("ls-remote", "--heads", "origin", branch, cwd=root, check=False)
     if local:
@@ -121,6 +181,11 @@ def cmd_finish(a, profile, root):
     dirty = [line for line in git("status", "--porcelain", "-uall", cwd=path, check=False).splitlines()
              if not line.split(None, 1)[-1].strip('"').startswith(runs)]
     ahead = unpushed(path)
+    if ahead and not dirty:
+        # GitHub removes a merged branch, and then its commits look as if nobody had them.
+        base = profile.get("base_branch") or "main"
+        git("fetch", "-q", "origin", base, cwd=root, check=False)
+        ahead = 0 if merged(root, branch, base) else ahead
     if (dirty or ahead) and not a.force:
         raise SystemExit("worktree %s has %s; push it or pass --force" % (
             path, "uncommitted changes" if dirty else "%d unpushed commit(s)" % ahead))
