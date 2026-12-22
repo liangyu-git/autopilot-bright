@@ -15,8 +15,9 @@ win over this file wherever they differ.
   and a branch or an edit would land in the user's own checkout.
 - **`tell_the_user`** in what `task.py start` prints lists what changed in the environment since
   init, or what will be missing later. The user has already been shown it: carry on, and repeat in
-  the report what is still open, in plain words with its fix. When `start` refuses, its message is
-  the report: what is wrong and the fix, no error dump.
+  the report what is still open, in plain words with its fix. When `start` refuses, the run
+  ends there: its message is the report, what is wrong and the fix, no error dump. Never start
+  with another base branch or remote to get round it: which one is right is the user's to say.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout is never touched.
 - **The run** is the folder `tickets.py new` printed, inside the task worktree.
@@ -55,8 +56,11 @@ Every document and record lives in files, so the conversation never has to carry
 - Enter the task worktree with `cd <task worktree>` as a command of its own; the shell stays there.
   When a result says the shell was reset, or after a subagent, `cd` again the same way before the
   next command. Never `cd ... && git ...`: Claude Code asks a person about that form.
-- The pushed record ends at stage `pr`. `done` is written after the last push and stays local:
-  pushing it would start CI again.
+- **The commit CI tests is the last commit.** Before the push that CI will test, commit everything:
+  the run folder, finished documents and story statuses. From then on commit nothing,
+  not even the run's own records: stages `pr` and `done` stay local, and results go into the pull
+  request's text. One more commit makes the tested version an old one, and the repository may ask
+  for the whole CI again. Only a real fix after a failure is committed, and it is tested again.
 - Compaction may happen at any time and loses nothing: the plugin tells the session afterwards
   which run, stage and next step it was on. Then re-read this file and `tickets.py show`.
 - The plugin keeps the session going while its run is open (a Stop hook, like `/goal`, with no
@@ -77,7 +81,8 @@ know is not invented:
 
 ## 4. Follow the repository
 
-- Read every file in the profile's `rules_files` before the first edit. Find the closest
+- Before the first edit, read those of the profile's `rules_files` that apply to the folders the
+  change touches, and the root one; of the others only the headings. Find the closest
   existing implementation of the same kind of thing and follow it (same components, helpers,
   tests, wording). Name it in the PR.
 - Reuse shared code. When the change needs shared code to change, change it there (never copy

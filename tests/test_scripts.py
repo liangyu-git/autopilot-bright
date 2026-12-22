@@ -250,6 +250,7 @@ class PreflightTest(unittest.TestCase):
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("nothing was changed", out.stderr)
         self.assertIn("Cannot reach origin", out.stderr)
+        self.assertIn("Do not start with another base branch", out.stderr)
         self.assertNotIn("Traceback", out.stderr)
         self.assertEqual(self.repo.git("branch", "--list", "*late*"), "")
 

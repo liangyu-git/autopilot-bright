@@ -49,7 +49,9 @@ def cmd_start(a, profile, root):
         emit({"path": str(path), "branch": branch, "base": base, "resumed": True, "tell_the_user": stop + know})
         return
     if stop:
-        raise SystemExit("autopilot did not start; nothing was changed.\n- " + "\n- ".join(stop + know))
+        raise SystemExit("autopilot did not start; nothing was changed.\n- " + "\n- ".join(stop + know)
+                         + "\nStop here and tell the user this. Do not start with another base branch or remote "
+                           "instead: which one is right is the user's to say.")
     path.parent.mkdir(parents=True, exist_ok=True)
     git("fetch", "-q", "origin", base, cwd=root)
     local = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)

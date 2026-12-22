@@ -97,7 +97,9 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 ## Stage 6: pull request (captain)
 
-- Commit the run folder; push.
+- Mark the PRD and every finished epic `done` (`status: done` in their headers),
+  `tickets.py stage pr --next "Open the pull request, then CI"`, commit the run folder, push. This
+  is the last commit (rules §2).
 - Body from `{refs}/templates/pr-body.md` with the **Plan** section: the PRD, UX and design
   documents (linked to the files on the branch) and every story with its status. Decisions
   marked for review come first, each tagged with who should confirm it when the profile's
@@ -107,8 +109,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 ## Stage 7: CI (captain)
 
-As `quick` step 9. When green: `gh pr ready <n>`, mark the PRD and every epic `done`
-(`status: done` in their headers) in one documents-only commit, push, `tickets.py stage done`.
+As `quick` step 9. When green: `gh pr ready <n>`, `tickets.py stage done`; no commit.
 
 ## Stage 8: finish and report
 

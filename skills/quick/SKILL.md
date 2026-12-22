@@ -64,20 +64,23 @@ the commit SHA in the URL. Say what could not be captured and why.
 
 ## 8. Pull request
 
+- `sh {scripts}/run tickets.py stage pr --next "Open the pull request, then CI on the final head"`
 - Commit the run folder (`<output_dir>/runs/<slug>/`) in its own commit when
-  `commit_artifacts` is true.
+  `commit_artifacts` is true. This is the last commit (rules §2).
 - `git push -q -u origin HEAD:<branch>`
 - Write the body from `{refs}/templates/pr-body.md` (quick: no Plan, no Bug sections) to a file
-  with the file tool, then
+  in the run folder's `tmp/` with the file tool, then
   `gh pr create --draft --base <base> --head <branch> --title "<title><pr.title_suffix>" --body-file <file>`
 - `sh {scripts}/run tickets.py stage pr --pr <number> --next "Run CI on the final head of #<number>"`
+  (local, not committed)
 
 ## 9. CI on the final head
 
 Only after every commit is in. Run `ci.command` when set; wait for checks when
 `ci.wait_for_checks` (rules §5). On a failure caused by the branch: fix, push, check again
 (at most three rounds, then report). When green: `gh pr ready <n>`, update the Verification
-section (`gh pr edit <n> --body-file <file>`), `tickets.py stage done`.
+section (`gh pr edit <n> --body-file <file>`), `tickets.py stage done`. Commit nothing after a
+green CI: the version a person merges must be the version that was tested.
 
 ## 10. Finish and report
 
