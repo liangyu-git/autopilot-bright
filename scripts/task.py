@@ -73,6 +73,18 @@ def cmd_start(a, profile, root):
 def unpushed(path):
     upstream = git("rev-parse", "--abbrev-ref", "@{u}", cwd=path, check=False)
     branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=path, check=False)
+    # Ask the remote itself: a single-branch clone does not track the task branch, so its
+    # remote-tracking refs say nothing about what was pushed.
+    push_url = git("remote", "get-url", "--push", "origin", cwd=path, check=False) or "origin"
+    remote = git("ls-remote", push_url, "refs/heads/" + branch, cwd=path, check=False).split()
+    if remote:
+        sha = remote[0]
+        if sha == git("rev-parse", "HEAD", cwd=path, check=False):
+            return 0
+        ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=str(path),
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        if ancestor:
+            return int(git("rev-list", "--count", sha + "..HEAD", cwd=path, check=False) or 0)
     target = upstream or ("origin/" + branch)
     if not git("rev-parse", "--verify", "-q", target, cwd=path, check=False):
         return int(git("rev-list", "--count", "HEAD", "--not", "--remotes", cwd=path, check=False) or 0)
@@ -85,7 +97,11 @@ def cmd_finish(a, profile, root):
         print("no worktree %s" % path)
         return
     branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=path, check=False)
-    dirty = git("status", "--porcelain", cwd=path, check=False)
+    runs = "%s/runs/" % (profile.get("output_dir") or ".autopilot").strip("/")
+    # The run's own state changes when it is marked done, after the last push; committing it
+    # would start CI again for nothing, so it does not count as unsaved work.
+    dirty = [line for line in git("status", "--porcelain", "-uall", cwd=path, check=False).splitlines()
+             if not line.split(None, 1)[-1].strip('"').startswith(runs)]
     ahead = unpushed(path)
     if (dirty or ahead) and not a.force:
         raise SystemExit("worktree %s has %s; push it or pass --force" % (

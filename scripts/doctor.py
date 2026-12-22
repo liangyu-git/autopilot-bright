@@ -7,6 +7,7 @@ Each check is ok, warn or fail. Exit code 1 when any check fails.
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,8 +58,11 @@ def checks(root):
     parent = wt if wt.exists() else wt.parent
     add("worktrees", "ok" if os.access(parent, os.W_OK) else "fail", str(wt), "choose a writable worktree_dir")
     for group in profile.get("verify") or []:
-        tool = (group.get("run") or "").split()[0] if group.get("run") else ""
-        if tool and tool not in ("cd", "ssh") and not shutil.which(tool):
+        words = [w for w in (group.get("run") or "").split() if not re.match(r"^\w+=", w)]
+        tool = words[0] if words else ""
+        cwd = root / (group.get("cwd") or ".")
+        local = tool.startswith(("./", "../", "/")) and (cwd / tool).exists()
+        if tool and not local and tool not in ("cd", "ssh") and not shutil.which(tool):
             add("verify: " + group.get("name", tool), "warn", "%s is not on PATH here" % tool,
                 "fine when the command runs it elsewhere (a container, a server); else install it")
     code, text = run([sys.executable, str(HERE / "rehearse.py"), "--repo", str(root)], cwd=root, timeout=600)

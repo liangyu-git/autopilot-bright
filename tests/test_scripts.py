@@ -278,10 +278,25 @@ class TaskTest(unittest.TestCase):
         self.assertIn("unpushed", refused.stderr)
         self.repo.git("push", "-q", "origin", "HEAD:dev/ana/autopilot-login", cwd=path)
         self.repo.git("branch", "-q", "--set-upstream-to", "origin/dev/ana/autopilot-login", cwd=path)
+        (path / "notes.txt").write_text("unsaved")
+        self.assertNotEqual(self.repo.script("task.py", "finish", "login", check=False).returncode, 0)
+        (path / "notes.txt").unlink()
+        # Marking the run done after the last push changes only its own state: not unsaved work.
+        (path / ".autopilot/runs/login").mkdir(parents=True)
+        (path / ".autopilot/runs/login/run.json").write_text("{}")
         self.repo.script("task.py", "finish", "login")
         self.assertFalse(path.exists())
         resumed = json.loads(self.repo.script("task.py", "start", "login").stdout)
         self.assertTrue(resumed["resumed"])
+
+    def test_a_push_counts_even_when_the_clone_does_not_track_the_branch(self):
+        path = Path(json.loads(self.repo.script("task.py", "start", "solo").stdout)["path"])
+        self.repo.git("commit", "-q", "--allow-empty", "-m", "feat: x", cwd=path)
+        self.repo.git("push", "-q", "origin", "HEAD:dev/ana/autopilot-solo", cwd=path)
+        # A single-branch clone keeps no origin/<task branch> ref.
+        self.repo.git("update-ref", "-d", "refs/remotes/origin/dev/ana/autopilot-solo", cwd=path)
+        self.repo.script("task.py", "finish", "solo")
+        self.assertFalse(path.exists())
 
     def test_fix_branches_carry_the_bug_id(self):
         started = json.loads(self.repo.script("task.py", "start", "bug-42", "--kind", "fix", "--id", "42").stdout)

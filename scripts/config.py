@@ -51,7 +51,23 @@ def defaults(scan):
             for key in ("lint", "typecheck", "type-check", "test"):
                 if key in cmds:
                     verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
+    # What CI checks beyond the project files: test, check, lint and audit steps; builds,
+    # packaging and anything that runs a built app are CI's own business.
+    known = {(e["cwd"], " ".join(e["run"].replace(" -v", "").split())) for e in verify}
+    for entry in scan.get("ci_steps") or []:
+        step, cwd = entry["run"], entry["cwd"]
+        plain = (cwd, " ".join(step.replace(" -v", "").split()))
+        if (re.search(r"\b(test|tests|check|verify|lint|audit)\b", step)
+                and not re.match(r"^[\"']?(\./)?(dist|build|out)/", step) and plain not in known):
+            verify.append({"name": "ci: " + step[:60], "cwd": cwd, "run": step})
+            known.add(plain)
     hints = scan.get("rule_hints") or {}
+    if hints.get("never_on_host"):
+        # The rules keep tools off the host (containers only): the project files' commands
+        # would fail there, while CI's own entry points already know how to run things.
+        from_ci = [e for e in verify if e["name"].startswith("ci: ")]
+        if from_ci:
+            verify = from_ci
     ci = (scan.get("ci") or {}).get("value") or {}
     return {
         "user": repo.get("user") or "me",

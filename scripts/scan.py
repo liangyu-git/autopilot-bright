@@ -73,15 +73,103 @@ def remote_info(root):
     return url, host, slug
 
 
-def default_branch(root, repo_view):
+def default_branch(root, repo_view, rules_text="", merged_bases=None):
+    """The branch pull requests target. Repositories often merge into a branch that is not
+    GitHub's default, so the rules and the recent pull requests count before the default."""
+    documented = collections.Counter(re.findall(r"--base[ =]([\w./-]+)", rules_text))
+    if documented:
+        name, n = documented.most_common(1)[0]
+        return finding(name, "high", "the repo rules say --base %s (%d time(s))" % (name, n))
+    if merged_bases:
+        name, n = collections.Counter(merged_bases).most_common(1)[0]
+        if n * 2 > len(merged_bases):
+            return finding(name, "high", "%d of the last %d merged pull requests target %s"
+                           % (n, len(merged_bases), name))
     head = git("symbolic-ref", "--short", "refs/remotes/origin/HEAD", cwd=root, check=False)
     if head:
         return finding(head.split("/", 1)[1], "high", "origin/HEAD points at " + head)
+    upstream = git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=root, check=False)
     if repo_view and repo_view.get("defaultBranchRef"):
         name = repo_view["defaultBranchRef"]["name"]
+        if upstream.startswith("origin/") and not git(
+                "rev-parse", "--verify", "-q", "refs/remotes/origin/" + name, cwd=root, check=False):
+            return finding(upstream.split("/", 1)[1], "medium",
+                           "this clone tracks %s and does not fetch GitHub's default %s" % (upstream, name))
         return finding(name, "high", "GitHub default branch")
     current = git("rev-parse", "--abbrev-ref", "HEAD", cwd=root, check=False)
     return finding(current or "main", "low", "no origin/HEAD; using the current branch")
+
+
+def git_user(slug, root):
+    """The account name for {user} in branch names: the repository owner when that account is
+    signed in to gh (a personal repo checked out next to a work account), else the active one."""
+    owner = slug.split("/")[0] if slug else ""
+    if owner and shutil.which("gh"):
+        p = subprocess.run(["gh", "auth", "token", "--user", owner], cwd=str(root),
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+        if p.returncode == 0 and p.stdout.strip():
+            return owner
+    return None
+
+
+def ci_run_steps(root):
+    """The run steps of GitHub Actions workflows that run on pull requests, each with its
+    working directory: what CI really checks, offered as extra verify commands."""
+    out = []
+    wf = root / ".github/workflows"
+    if not wf.is_dir():
+        return out
+    control = re.compile(r"^(if|then|fi|for|while|do|done|case|esac|else|elif|function|\{|\})(\s|$)")
+    for p in sorted(wf.glob("*.y*ml")):
+        text = read(root, p.relative_to(root))
+        if not re.search(r"\bpull_request\b", text):
+            continue
+        lines = text.splitlines()
+        default_dir = re.search(r"^defaults:\s*\n(?:[ \t]+.*\n){0,6}?[ \t]+working-directory:\s*(\S+)",
+                                text, re.M)
+        i = 0
+        while i < len(lines):
+            m = re.match(r"^(\s*)(-\s+)?run:\s*(.*)$", lines[i])
+            if not m:
+                i += 1
+                continue
+            indent = len(m.group(1))
+            key_indent = indent + len(m.group(2) or "")
+            rest = m.group(3).strip()
+            # The step around this run: from its "- " line to the next one.
+            top = i
+            while top > 0 and not re.match(r"^\s{%d}-\s" % max(key_indent - 2, 0), lines[top]):
+                top -= 1
+            block = []
+            j = i + 1
+            if rest in ("|", ">", "|-", ">-"):
+                while j < len(lines) and (not lines[j].strip() or len(lines[j]) - len(lines[j].lstrip()) > key_indent):
+                    if lines[j].strip():
+                        block.append(lines[j].strip())
+                    j += 1
+            else:
+                block = [rest[1:-1] if len(rest) > 1 and rest[0] == rest[-1] and rest[0] in "'\"" else rest]
+            bottom = j
+            while bottom < len(lines) and lines[bottom].strip() and not re.match(
+                    r"^\s{0,%d}-\s" % max(key_indent - 2, 0), lines[bottom]) and (
+                    len(lines[bottom]) - len(lines[bottom].lstrip()) >= key_indent):
+                bottom += 1
+            i = j
+            step = "\n".join(lines[top:bottom])
+            wd = re.search(r"working-directory:\s*['\"]?([^'\"\n]+)", step)
+            cwd = (wd.group(1) if wd else (default_dir.group(1) if default_dir else ".")).strip()
+            # Scripts with their own control flow, and steps that need the CI machine (its
+            # expressions, temp folders, secrets), only make sense in CI.
+            if "${{" in cwd or any(control.match(c) or c.endswith(("\\", "EOF", "'EOF'")) for c in block):
+                continue
+            for cmd in block:
+                if "${{" in cmd or "$RUNNER" in cmd or "$GITHUB" in cmd or cmd.startswith(("echo ", "#")):
+                    continue
+                for part in [c.strip() for c in cmd.split(" && ")]:
+                    entry = {"cwd": cwd.rstrip("/") or ".", "run": part}
+                    if part and entry not in out:
+                        out.append(entry)
+    return out[:10]
 
 
 def instruction_files(root):
@@ -254,7 +342,8 @@ def commands(root):
     out = []
     folders = [root] + sorted(
         p.parent for pat in ("*/package.json", "*/*/package.json", "*/pyproject.toml",
-                             "*/*/pyproject.toml", "*/go.mod", "*/Cargo.toml")
+                             "*/*/pyproject.toml", "*/go.mod", "*/Cargo.toml",
+                             "*/Package.swift")
         for p in root.glob(pat) if "node_modules" not in str(p)
     )
     seen = set()
@@ -297,6 +386,15 @@ def commands(root):
             for t in ("ci", "check", "verify", "test", "lint"):
                 if t in targets:
                     found.setdefault(t, "make " + t)
+        if (folder / "Package.swift").is_file():
+            found.setdefault("build", "swift build")
+            if (folder / "Tests").is_dir():
+                found.setdefault("test", "swift test")
+        if "test" not in found and not py.is_file() and folder == root:
+            for tests in ("tests", "test"):
+                if list((folder / tests).glob("test_*.py")):
+                    found["test"] = "python3 -m unittest discover -s %s -t ." % tests
+                    break
         if found:
             out.append({"folder": rel, "commands": found})
     containers = [p for p in ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml", "Dockerfile")
@@ -341,13 +439,16 @@ def main():
     repo_view = gh_json(["repo", "view", "--json", "defaultBranchRef,visibility,isPrivate"], root) if online else None
     repo_api = gh_json(["api", "repos/" + slug], root) if online and slug else None
     actions = gh_json(["api", "repos/%s/actions/permissions" % slug], root) if online and slug else None
-    user = (gh_json(["api", "user"], root) or {}).get("login") if online else None
+    user = git_user(slug, root) if online else None
+    user = user or ((gh_json(["api", "user"], root) or {}).get("login") if online else None)
     user = user or git("config", "user.name", cwd=root, check=False).split(" ")[0].lower() or "me"
 
     files = instruction_files(root)
     rules_text = "\n".join(read(root, f) for f in files)
-    base = default_branch(root, repo_view)
+    merged = gh_json(["pr", "list", "--state", "merged", "-L", "20", "--json", "baseRefName"], root) if online else None
+    base = default_branch(root, repo_view, rules_text, [pr["baseRefName"] for pr in merged or []])
     cmds, containers = commands(root)
+    ci_steps = ci_run_steps(root)
     report = {
         "repo": {"root": str(root), "origin": url, "host": host, "slug": slug,
                  "user": user, "visibility": (repo_view or {}).get("visibility")},
@@ -360,6 +461,7 @@ def main():
         "ci": ci_systems(root, actions, recent_checks(root) if online else None),
         "commands": cmds,
         "containers": containers,
+        "ci_steps": ci_steps,
         "claude": claude_setup(root),
         "tools": tools(),
         "docs": [p for p in ("README.md", "docs", "CHANGELOG.md") if (root / p).exists()],
