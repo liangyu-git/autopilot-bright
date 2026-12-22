@@ -282,8 +282,9 @@ def commit_convention(root, base, rules_text):
     return {
         "style": finding(style, confidence, *evidence),
         "sections": sections,
-        "ai_attribution": finding("forbidden" if no_ai else ("used" if ai else "unknown"),
-                                  "high" if no_ai or ai else "low",
+        # A history long enough to tell, and nobody put one in: that is how this repository works.
+        "ai_attribution": finding("forbidden" if no_ai else "used" if ai else "none" if len(bodies) >= 10 else "unknown",
+                                  "high" if no_ai or ai else "medium" if len(bodies) >= 10 else "low",
                                   "%d of %d recent commits carry an AI trailer" % (ai, len(bodies))),
         "examples": subjects[:5],
     }
