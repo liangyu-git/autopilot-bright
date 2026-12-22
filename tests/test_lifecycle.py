@@ -199,5 +199,116 @@ class OldGitTest(LifeTestCase):
             self.assertNotIn("--path-format", f.read_text(encoding="utf-8"), f.name)
 
 
+class TakenUpTest(LifeTestCase):
+    def test_a_finished_or_stopped_run_goes_on_as_a_change(self):
+        for slug, end in (("done", "done"), ("stopped", "stopped")):
+            path, branch = self.new(slug, "full")
+            self.t("stage", "build", "--next", "Build E01-S02", cwd=path)
+            self.grow(path, "a")
+            self.push(path, branch)
+            self.t("stage", end, "--note", "x", cwd=path)
+            for folder_is_there in (True, False):
+                if not folder_is_there:
+                    self.t("stage", end, "--note", "x", cwd=path)
+                    self.repo.script("task.py", "finish", slug)
+                started = self.start(slug)
+                run = path / ".autopilot/runs" / slug
+                self.assertEqual(Path(started["run"]).resolve(), run.resolve())
+                state = json.loads(self.t("show", cwd=path))
+                self.assertEqual((started["stage"], state["stage"]), ("change", "change"))
+                self.assertIn("Build E01-S02", state["next"])
+                self.assertEqual(self.marker(slug)["worktree"], self.repo.git("rev-parse", "--show-toplevel", cwd=path))
+                self.assertTrue((run / "tmp/.gitignore").exists() and (run / "epics").is_dir() and (run / "stories").is_dir())
+                self.t("add", "epic", "--title", "e", cwd=path)
+                self.assertIn("block", self.hook())
+                flight = json.loads((self.state / "flights/s-1.json").read_text())
+                self.assertEqual(flight["view"]["stage"], "change")
+                self.grow(path, "after")
+                self.push(path, branch)
+            self.t("stage", "done", cwd=path)
+
+    def test_records_merged_into_the_branch_as_pr_are_finished_too(self):
+        path, branch = self.new()
+        self.t("stage", "pr", "--pr", "7", "--next", "CI", cwd=path)
+        self.grow(path, "a")
+        self.push(path, branch)
+        self.t("stage", "done", cwd=path)
+        self.repo.script("task.py", "finish", "login")
+        self.assertEqual(self.start("login")["stage"], "change")
+        self.assertEqual(json.loads(self.t("show", cwd=path))["pr"], 7)
+
+    def test_an_open_run_keeps_its_stage(self):
+        self.assertIsNone(self.start("fresh")["run"])
+        path, branch = self.new()
+        self.t("stage", "build", "--next", "Build it", cwd=path)
+        self.assertEqual(self.start("login")["stage"], "build")
+        self.grow(path, "a")
+        self.push(path, branch)
+        (self.state / "active/login.json").unlink()  # as on another machine
+        self.assertEqual(self.start("login")["stage"], "build")
+        self.assertEqual(self.marker()["next"], "Build it")
+
+    def test_a_bug_that_could_not_be_reproduced_can_be_tried_again(self):
+        self.repo.setup_profile(commit_artifacts=False)
+        for how in ("--delete-branch", None):
+            path, branch = self.new("fix-12", "fix", "--kind", "fix", "--id", "12")
+            self.t("stage", "stopped", "--note", "could not reproduce", cwd=path)
+            if how:
+                self.repo.script("task.py", "finish", "fix-12", "--force", how)
+                self.assertFalse((self.state / "runs/fix-12").exists())
+            else:  # kept by an earlier version
+                self.repo.script("task.py", "finish", "fix-12", "--force")
+                self.assertTrue((self.state / "runs/fix-12").exists())
+                self.repo.git("branch", "-D", branch)
+                started = self.start("fix-12", "--kind", "fix", "--id", "12")
+                self.assertEqual((started["path"], started["run"]), (str(path), None))
+
+
+class DamagedTest(LifeTestCase):
+    def test_a_damaged_marker_is_made_again(self):
+        path, _ = self.new()
+        marker = self.state / "active/login.json"
+        for text in ("", "{ half", "[]"):
+            for work in (lambda: self.t("stage", "build", "--next", "x", cwd=path),
+                         lambda: self.t("decide", "--by", "pm", "--text", "x", cwd=path), lambda: self.start("login")):
+                marker.write_text(text)
+                self.assertEqual(self.hook(), "")
+                self.repo.script("status.py")
+                work()
+                self.assertIn("block", self.hook())
+        marker.write_text("")
+        self.repo.script("task.py", "finish", "login", "--force")
+        self.assertFalse(marker.exists())
+
+    def test_a_damaged_record_is_said_plainly_and_hides_no_other(self):
+        path, _ = self.new()
+        record = path / ".autopilot/runs/login/run.json"
+        for text in ("", "{ half", "[]"):
+            record.write_text(text)
+            for name, args, cwd in (("tickets.py", ("show", "--run", "login"), path), ("task.py", ("start", "login"), None)):
+                said = self.refused(name, *args, cwd=cwd)
+                self.assertIn("damaged", said)
+                self.assertNotIn("does not know", said)
+            self.assertEqual(json.loads(self.t("runs", cwd=path)), [])
+            self.repo.script("status.py")
+
+
+class LeavingTest(LifeTestCase):
+    def test_a_plan_or_a_late_decision_does_not_vanish(self):
+        path, branch = self.new()
+        self.t("decide", "--by", "pm", "--text", "early", cwd=path)
+        self.grow(path, "a")
+        self.push(path, branch)
+        plan = path / ".autopilot/runs/login/計畫.md"
+        plan.write_text("plan")
+        self.assertIn("計畫.md", self.refused("task.py", "finish", "login"))
+        plan.unlink()
+        self.t("decide", "--by", "pm", "--text", "late", cwd=path)
+        self.t("stage", "done", cwd=path)
+        self.assertIn("decisions", self.repo.script("task.py", "finish", "login").stdout)
+        self.start("login")
+        self.assertIn("late", (path / ".autopilot/runs/login/decisions.md").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

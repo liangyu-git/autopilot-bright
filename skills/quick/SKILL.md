@@ -19,7 +19,10 @@ architect decide when a question of theirs comes up.
 - Pick a short kebab-case slug from the request.
 - `sh {scripts}/run task.py start <slug> --language <the language the user writes in, e.g. en, zh-Hant, ja>` (add `--base <branch>` only when the request names
   one). Work only in the printed path from now on.
-- `cd <path>` as a command of its own, then
+- When its answer names a `run`, that run is there already: `cd <path>` as a command of its own, read
+  `sh {scripts}/run tickets.py show` and go on from its stage and next step, without `tickets.py new`. Stage
+  `change`: it was over, and the user wants more of it; plan that (step 3), then steps 4 to 10 on the same pull request.
+- Otherwise: `cd <path>` as a command of its own, then
   `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: the request, verbatim)`,
   the text form of the rules
 

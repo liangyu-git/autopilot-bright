@@ -109,7 +109,7 @@ def update_marker(state, path):
             marker.unlink()
         return
     data = read_json(marker) or {}
-    if data.get("stage") != state["stage"]:
+    if (data.get("stage"), data.get("next")) != (state["stage"], state.get("next", "")):
         data["blocks"] = 0  # progress: the stop gate starts counting again
     data.update({"slug": state["slug"], "mode": state["mode"], "stage": state["stage"],
                  "next": state.get("next", ""), "run": str(path), "worktree": str(repo_root(path)),
@@ -186,25 +186,59 @@ def items(path):
     return out
 
 
+DECISIONS = ("# Decisions\n\nEvery call the team made without asking. **Review** marks the ones a "
+             "person should confirm.\n\n| ID | By | Decision | Why | Instead of | Review |\n"
+             "|---|---|---|---|---|---|\n")
+
+
+def furnish(path):
+    """The folders and files every run has. Git keeps no empty folder, and never the scratch space."""
+    for name in ("epics", "stories", "tmp"):
+        (path / name).mkdir(parents=True, exist_ok=True)
+    (path / "tmp" / ".gitignore").write_text("*\n", encoding="utf-8")
+    if not (path / "decisions.md").is_file():
+        (path / "decisions.md").write_text(DECISIONS, encoding="utf-8")
+
+
+def take_up(path):
+    """Go on with a run that is there already, from task.py start. An open one keeps its stage; one that
+    was over is a change now. Returns its state, or None when there is no run."""
+    if not (path / "run.json").is_file():
+        return None
+    state = load(path)
+    marker = marker_path(state["slug"])
+    is_open = marker.is_file()
+    furnish(path)
+    # Records say `pr` when the run went on to its end: nothing is committed after CI.
+    if state["stage"] in ("done", "stopped") or (not is_open and state["stage"] in ("pr", "ci")):
+        before = next((h["stage"] for h in reversed(state["history"]) if h["stage"] not in ("done", "stopped")), "setup")
+        state["history"].append({"at": now(), "stage": "change", "note": "taken up again"})
+        state["next"] = ("Taken up again: it was at stage %s%s. Do what the user asks for now, or go on from there."
+                         % (before, " (%s)" % state["next"].rstrip(".") if state.get("next") else ""))
+        state["stage"] = "change"
+        save(path, state)
+    update_marker(state, path)
+    show_flight(state, path, is_new=not is_open)
+    return state
+
+
 def cmd_new(a):
     a.slug = slug(a.slug)
     path = runs_dir() / a.slug
+    if a.branch and a.branch != current_branch():
+        raise SystemExit("this is %s, on branch %s, and the run belongs on %s. First, as a command of its own, cd into "
+                         "the folder task.py start printed; in a subagent, stop and report this"
+                         % (repo_root(), current_branch() or "none", a.branch))
     if (path / "run.json").exists():
-        raise SystemExit("run %s already exists" % a.slug)
-    (path / "epics").mkdir(parents=True)
-    (path / "stories").mkdir()
-    (path / "tmp").mkdir()  # scratch space, never committed
-    (path / "tmp" / ".gitignore").write_text("*\n", encoding="utf-8")
+        raise SystemExit("run %s exists already: go on from what tickets.py show says. When it is over, task.py start "
+                         "%s takes it up again" % (a.slug, a.slug))
+    furnish(path)
     state = {"slug": a.slug, "mode": a.mode, "request": a.request, "branch": a.branch or current_branch(),
              "base": a.base, "language": a.language, "stage": "setup", "pr": None, "started_at": now(),
              "next": "Read the repository rules and start the first stage.",
              "history": [{"at": now(), "stage": "setup", "note": "run started"}]}
     save(path, state)
     update_marker(state, path)
-    (path / "decisions.md").write_text(
-        "# Decisions\n\nEvery call the team made without asking. **Review** marks the ones a "
-        "person should confirm.\n\n| ID | By | Decision | Why | Instead of | Review |\n"
-        "|---|---|---|---|---|---|\n", encoding="utf-8")
     (path / "request.md").write_text("# Request\n\n%s\n" % a.request, encoding="utf-8")
     show_flight(state, path, is_new=True)
     print(path)
@@ -218,7 +252,8 @@ def cmd_stage(a):
     path = working_on(a.run)  # before the marker goes, when this stage ends the run
     state = load(path)
     state["stage"] = a.name
-    state["next"] = a.next or ""
+    if a.next or a.name not in ("done", "stopped"):
+        state["next"] = a.next  # a run that ends keeps the last one: it may be taken up again
     state["history"].append({"at": now(), "stage": a.name, "note": a.note or ""})
     if a.pr:
         state["pr"] = a.pr

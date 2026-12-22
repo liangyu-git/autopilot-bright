@@ -29,7 +29,8 @@ When the request is feedback on a pull request a full run opened, go to **Change
 ## Stage 0: setup (captain)
 
 - Slug from the idea. `sh {scripts}/run task.py start <slug> --language <the language the user writes in, e.g. en, zh-Hant, ja>`;
-  work in the printed path.
+  `cd <path>` as a command of its own; work there. When its answer names a `run`, that run is there already: skip
+  the next line, read `tickets.py show` and go on from its stage (stage `change`: **Change mode**, step 2).
 - `sh {scripts}/run tickets.py new --slug <slug> --mode full --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: verbatim)`
 - Read the profile's `rules_files`; skim the repository's structure and its README.
 
@@ -124,8 +125,8 @@ merge question in its own paragraph.
 Input: the pull request (number or link) plus what changed: review comments on it, a decision
 the user overrode ("D-4 should be X"), a changed requirement.
 
-1. Resume: `sh {scripts}/run task.py start <slug> --language <theirs>` (it reopens the branch), `git fetch` and
-   rebase onto the base when it moved.
+1. Resume: `sh {scripts}/run task.py start <slug> --language <theirs>` reopens the branch with its run, now at
+   stage `change` (no `tickets.py new`); `cd <path>` as a command of its own, `git fetch` and rebase onto the base when it moved.
 2. Collect the feedback: `gh pr view <n> --json reviews,comments,body` and the user's message.
 3. The owner of each point decides (team.md); an overridden decision is logged as a new decision
    that supersedes the old one ("supersedes D-4").
