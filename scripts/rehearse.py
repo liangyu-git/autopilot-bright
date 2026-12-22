@@ -11,6 +11,7 @@ Exit code 0 when every form passes, 1 when any would stop a run.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -68,11 +69,55 @@ def commit_example(profile):
     return "Add example\n\nWhy it changes."
 
 
+def matches_bash(matcher):
+    """Whether a hook's matcher covers the Bash tool, as Claude Code reads it: names in a list, and
+    anything with another character is an unanchored regular expression."""
+    if matcher in ("", "*"):
+        return True
+    if re.fullmatch(r"[\w\s,|-]+", matcher, re.A):
+        return "Bash" in [name.strip() for name in re.split(r"[|,]", matcher)]
+    try:
+        return bool(re.search(matcher, "Bash"))
+    except re.error:  # JavaScript allows it, Python does not: better one hook too many
+        return True
+
+
+def parts_of(command):
+    """The single commands in a Bash input, without their leading assignments."""
+    command = re.sub(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n.*?^\s*\3$", r"\1", command, flags=re.S | re.M)
+    parts = re.findall(r"(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.|[^;&|\n'\"\\])+", command)
+    return [re.sub(r"^\s*(?:\w+=\S*\s+)*", "", part).strip() for part in parts]
+
+
+def applies(hook, command):
+    """Whether the hook's `if`, one permission rule, lets it run for this command."""
+    rule = re.fullmatch(r"\s*(\w+)\s*(?:\((.*)\))?\s*", hook.get("if") or "Bash", re.S)
+    if not rule:
+        return True
+    tool, pattern = rule.groups()
+    if tool != "Bash":
+        return False
+    if pattern in (None, "", "*"):
+        return True
+    pattern = re.sub(r":\*$", " *", pattern)
+    parts = parts_of(command)
+    if re.search(r"\$\(|`|\$\w|\$\{", re.sub(r"'[^']*'", "", " ; ".join(parts))):
+        if " " in re.sub(r" \*$", "", pattern):
+            return True  # Claude Code runs it: it cannot know what the shell fills in
+        for inner in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", command):
+            parts += parts_of(inner[0] or inner[1])
+    regex = ".*".join(re.escape(piece) for piece in pattern.split("*"))
+    if pattern.endswith(" *") and pattern.count("*") == 1:
+        regex = re.escape(pattern[:-2]) + r"(\s.*)?"
+    return any(re.fullmatch(regex, part, re.S) for part in parts)
+
+
 def bash_hooks(root):
-    """PreToolUse hook commands that apply to Bash, from every settings file Claude reads."""
-    files = [root / ".claude/settings.json", root / ".claude/settings.local.json",
-             Path.home() / ".claude/settings.json"]
-    hooks = []
+    """The PreToolUse hooks for Bash that can stop a command, from every settings file Claude reads."""
+    # The last file wins where they disagree.
+    files = [Path.home() / ".claude/settings.json", root / ".claude/settings.json",
+             root / ".claude/settings.local.json"]
+    hooks, is_off = [], False
     for f in files:
         if not f.is_file():
             continue
@@ -80,15 +125,17 @@ def bash_hooks(root):
             data = json.loads(f.read_text(encoding="utf-8"))
         except ValueError:
             continue
+        is_off = data.get("disableAllHooks", is_off)
         for entry in (data.get("hooks") or {}).get("PreToolUse") or []:
-            matcher = entry.get("matcher") or ""
-            if matcher and matcher != "*" and "Bash" not in matcher.split("|"):
+            if not matches_bash(entry.get("matcher") or ""):
                 continue
             for h in entry.get("hooks") or []:
+                if h.get("async") or h.get("asyncRewake"):  # runs beside the command
+                    continue
                 if h.get("type", "command") == "command" and h.get("command"):
-                    hooks.append({"file": str(f), "command": h["command"],
-                                  "timeout": h.get("timeout", 60)})
-    return hooks
+                    hooks.append({"file": str(f), "command": h["command"], "args": h.get("args"),
+                                  "if": h.get("if"), "timeout": h.get("timeout", 60)})
+    return [] if is_off else hooks
 
 
 def decide(stdout, code):
@@ -117,12 +164,17 @@ def run_hook(hook, command, root):
         "cwd": str(root), "transcript_path": "", "permission_mode": "default",
     })
     env = dict(os.environ, CLAUDE_PROJECT_DIR=str(root))
+    call = ["bash", "-c", hook["command"]]
+    if hook["args"] is not None:  # started without a shell, so Claude Code fills in the folder itself
+        call = [word.replace("${CLAUDE_PROJECT_DIR}", str(root)) for word in [hook["command"], *hook["args"]]]
     try:
-        p = subprocess.run(["bash", "-c", hook["command"]], input=payload, cwd=root, env=env,
+        p = subprocess.run(call, input=payload, cwd=root, env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            universal_newlines=True, timeout=hook["timeout"])
     except subprocess.TimeoutExpired:
         return "ask", "the hook timed out"
+    except OSError:  # it does not start, so it decides nothing
+        return "allow", ""
     return decide(p.stdout, p.returncode)
 
 
@@ -138,6 +190,8 @@ def main():
     for purpose, command in forms(profile, root):
         stops = []
         for hook in hooks:
+            if not applies(hook, command):
+                continue
             decision, reason = run_hook(hook, command, root)
             if decision != "allow":
                 stops.append({"hook": hook["command"], "decision": decision, "reason": reason[:400]})
