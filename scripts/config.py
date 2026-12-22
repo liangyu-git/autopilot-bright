@@ -1,8 +1,11 @@
 """The autopilot profile of a repository: what init decided, read by every mode.
 
     sh run config.py defaults --scan scan.json     a recommended profile from a scan
-    sh run config.py write --scope local|shared    validate stdin JSON and save it; --from profile starts
-                                                     from what is saved and adds the settings of a new version
+    sh run config.py write [--scope local|shared] [--from stdin|defaults|profile] [--set KEY=JSON ...]
+                                                   validate and save; --from: the JSON on stdin (when left out),
+                                                     the recommended profile, or the saved one with the settings a
+                                                     new version adds; --set changes one dotted key, e.g.
+                                                     --set ci.wait_for_checks=false --set 'base_branch="develop"'
     sh run config.py show                          the profile in effect, merged
     sh run config.py get <dotted.key>              one value
     sh run config.py validate                      problems, exit 1 if any
