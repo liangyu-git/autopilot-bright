@@ -1,10 +1,13 @@
 """Saving the answers: a new setting after an update, one profile for the team and one for the machine."""
 
 import json
+import os
 import unittest
+from unittest import mock
 
 from helpers import CONVENTIONAL, Repo
 
+import scan
 
 
 class ProfileCase(unittest.TestCase):
@@ -79,6 +82,57 @@ class TeamProfileTest(ProfileCase):
         self.local.unlink()
         self.repo.git("config", "user.name", "Bob Tan")
         self.assertEqual(self.get("user"), "bob")
+
+    def old_team(self):
+        """The shared profile as 0.3.2 saved it, in a clone where nobody answered anything."""
+        self.change(self.shared, lambda p: p.update(user="alice", version=1, worktree_dir=str(self.repo.root.parent / "tasks")))
+        self.local.unlink()
+        self.repo.git("config", "user.name", "Bob Tan")
+
+    def start(self):
+        return json.loads(self.repo.script("task.py", "start", "login").stdout)
+
+    def test_a_task_goes_on_under_the_name_it_was_started_with(self):
+        self.old_team()
+        self.repo.git("push", "-q", "origin", "main:refs/heads/dev/alice/autopilot-login")  # nobody fetched it here
+        started = self.start()
+        self.assertEqual((started["branch"], started["resumed"]), ("dev/alice/autopilot-login", True))
+        rules = json.loads(self.repo.script("config.py", "permissions").stdout)["allow"]
+        self.assertIn("Bash(git push -q origin HEAD:dev/alice/autopilot-*)", rules)
+        self.write("--from", "profile", "--scope", "shared", pr__draft=False)
+        self.assertNotIn("user", self.read(self.local), "it is not this person's name")
+        self.assertEqual(self.get("user"), "alice")
+        self.write("--from", "profile", "--scope", "local", icons="ascii")
+        self.assertNotIn("user", self.read(self.local))
+        self.repo.script("task.py", "finish", "login", "--delete-branch")
+        self.repo.git("push", "-q", "origin", ":dev/alice/autopilot-login")
+        self.assertEqual(self.get("user"), "bob")
+        self.write("--from", "profile", "--scope", "shared")
+        self.assertNotIn("user", self.read(self.shared))
+
+    def test_without_such_a_branch_everybody_has_a_name_of_their_own(self):
+        self.old_team()
+        self.repo.git("push", "-q", "origin", "main:refs/heads/x/dev/alice/autopilot-login", "main:refs/heads/dev/alice/mine")
+        self.assertEqual(self.start()["branch"], "dev/bob/autopilot-login")
+        self.repo.git("config", "user.name", "Robert Tan")
+        self.assertEqual(self.get("user"), "bob", "a name does not change under a task")
+
+    def test_the_scan_and_the_profile_find_the_same_name(self):
+        self.old_team()
+        self.change(self.shared, lambda p: p.pop("user"))
+        self.repo.git("remote", "set-url", "origin", "https://github.com/team/app")
+        folder = self.repo.root.parent / "bin"
+        folder.mkdir()
+        (folder / "gh").write_text('#!/bin/sh\n[ "$1 $2" = "api user" ] && echo \'{"login": "bob-corp"}\' && exit\nexit 1\n')
+        (folder / "gh").chmod(0o755)
+        self.repo.env["PATH"] = "%s:%s" % (folder, self.repo.env["PATH"])
+        self.assertEqual(self.get("user"), "bob-corp")
+        with mock.patch.dict(os.environ, self.repo.env):
+            self.assertEqual(scan.account(self.repo.root), "bob-corp")
+            self.assertEqual(scan.account(self.repo.root, online=False), "bob")
+            for name, clean in (("O'Neil Pat", "oneil"), ("..a..b. C", "a.b"), ("???", "me"), ("\u738b\u5c0f\u660e", "\u738b\u5c0f\u660e")):
+                self.repo.git("config", "user.name", name)
+                self.assertEqual(scan.account(self.repo.root, online=False), clean)
 
     def test_what_a_machine_keeps_beside_the_team_is_only_what_differs(self):
         self.write("--from", "profile", "--scope", "local", pr__draft=False)

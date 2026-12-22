@@ -113,10 +113,39 @@ def profile_paths(start=None):
     }
 
 
-def own_name(start=None):
-    """A name for {user} on a machine that keeps none: it is never the team's to say."""
-    first = git("config", "user.name", cwd=start, check=False).split(" ")[0].lower()
-    return re.sub(r"[^\w.-]+", "", first).strip(".-") or "me"
+def branch_prefixes(p):
+    """What the names of autopilot's own branches start with."""
+    out = []
+    for key, kind in (("branch_template", "feat"), ("fix_branch_template", "fix")):
+        name = (p.get(key) or "").replace("{user}", p.get("user") or "me").replace("{type}", kind)
+        prefix = re.split(r"\{(?:slug|id)\}", name)[0]
+        if prefix and prefix not in out:
+            out.append(prefix)
+    return out
+
+
+def user_name(start, profile, earlier):
+    """The name for {user} in a clone whose own profile has none. `earlier`: the one in the shared profile,
+    which releases up to 0.3.2 gave to everybody. It holds while there are branches under it, or a task
+    would start again on a second one; then everybody has a name of their own."""
+    kept = common_dir(start) / "autopilot" / "user.json"
+    name = (read_json(kept) or {}).get("user")
+    if name:
+        return name
+    if earlier and has_branches(start, dict(profile, user=earlier)):
+        return earlier
+    from scan import account
+    name = account(main_root(start))
+    write_json(kept, {"user": name})  # it stays the same when the machine is offline or signs in elsewhere
+    return name
+
+
+def has_branches(start, profile):
+    """Whether this clone or origin has branches of autopilot under the profile's names."""
+    names = [prefix + "*" for prefix in branch_prefixes(profile)]
+    return bool(git("for-each-ref", "--count=1", *[ref + n for n in names for ref in ("refs/heads/", "refs/remotes/origin/")],
+                    cwd=start, check=False)
+                or git("ls-remote", "--heads", "origin", *["refs/heads/" + n for n in names], cwd=start, check=False))
 
 
 def read_profile(path):
@@ -139,12 +168,12 @@ def join_teams(first, second):
 def load_profile(start=None, required=True):
     """The local profile over the shared one, key by key at the top level; the team role by role."""
     paths = profile_paths(start)
-    merged, found = {}, []
+    merged, found, earlier = {}, [], None
     for scope in ("shared", "local"):
         data = read_profile(paths[scope])
         if data is not None:
             if scope == "shared":
-                data.pop("user", None)
+                earlier = data.pop("user", None)
             if merged.get("team") and data.get("team"):
                 data["team"] = join_teams(merged["team"], data["team"])
             merged.update(data)
@@ -158,7 +187,8 @@ def load_profile(start=None, required=True):
                 "its /autopilot command. Never set it up for them." % main_root(start)
             )
         return None
-    merged.setdefault("user", own_name(start))
+    if not merged.get("user"):
+        merged["user"] = user_name(start, merged, earlier)
     merged["_scopes"] = found
     return merged
 
