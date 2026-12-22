@@ -33,6 +33,20 @@ the exact lines to type, in their language, ready to paste. Never work around it
   exception: when it says the work was merged already, it names a start that is free; use that one.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout is never touched.
+- **Text** (a request, a decision, a note, a title, a next step with details) goes to `tickets.py` on
+  stdin, because the shell runs what stands between backticks or after `$`, even inside double quotes:
+
+  ```
+  sh {scripts}/run tickets.py decide --by pm --review --stdin <<'END_OF_TEXT'
+  text: <the decision>
+  why: <why>
+  instead: <what was not chosen>
+  END_OF_TEXT
+  ```
+
+  One `key: value` per text, with the option's name as the key; a value may run over several lines.
+  Below, `--stdin (next, note)` is short for this form with those keys. Only fixed words without
+  `` ` ``, `$`, `"` or `\` may stand in quotes on the command line.
 - **The run** is the folder `tickets.py new` printed, inside the task worktree.
 - **The team** is the profile's `team`; each role speaks as `icon Name` (or `[Name]` when the
   profile says `icons: ascii`). `{refs}/team.md` says who decides what.
@@ -43,7 +57,7 @@ The user started the run and walked away. From here to the pull request link:
 
 - **Ask nothing.** A question a step would put to the user goes to the role that owns that kind
   of decision (`{refs}/team.md`). That role decides, and the decision is logged:
-  `sh {scripts}/run tickets.py decide --by <role> --text "<decision>" --why "<why>" --instead "<what was not chosen>" [--review]`.
+  `sh {scripts}/run tickets.py decide --by <role> [--review] --stdin (text, why, instead)`.
   `--review` marks a decision a person should confirm (a business fact, a product call that is
   costly to undo, a change to shared code). The PR lists the decisions log.
 - **Write every command the way `{refs}/unattended.md` says**, so no repository hook stops the
@@ -59,9 +73,8 @@ The user started the run and walked away. From here to the pull request link:
 Every document and record lives in files, so the conversation never has to carry them:
 
 - After each stage, and after each story:
-  `sh {scripts}/run tickets.py stage <stage> --next "<the next concrete step>"`, then commit the
-  run folder and push. The next step
-  is written for someone who remembers nothing: "Build E01-S03 (stories/E01-S03-...md)", not
+  `sh {scripts}/run tickets.py stage <stage> --stdin (next)`, then commit the run folder and push.
+  The next step is written for someone who remembers nothing: "Build E01-S03 (stories/E01-S03-...md)", not
   "continue".
 - **`commit_artifacts` false** (a public repository, usually): git ignores the run folder. Skip every
   "commit the run folder" step; the pull request's text holds the plan and the decisions itself,
@@ -80,8 +93,8 @@ Every document and record lives in files, so the conversation never has to carry
 - Compaction may happen at any time and loses nothing: the plugin tells the session afterwards
   which run, stage and next step it was on. Then re-read this file and `tickets.py show`.
 - The plugin keeps the session going while its run is open (a Stop hook, like `/goal`, with no
-  model call). A run ends only with `tickets.py stage done`, or `tickets.py stage stopped --note
-  "<why>"` at a hard stop. Waiting on a background command (CI) is not a stop: Claude is woken
+  model call). A run ends only with `tickets.py stage done`, or `tickets.py stage stopped --stdin
+  (note: why)` at a hard stop. Waiting on a background command (CI) is not a stop: Claude is woken
   when it ends.
 
 ## 3. Decide, never invent facts
@@ -163,7 +176,7 @@ The user was away and reads this first. In the language they write in:
 
 ## Hard stops
 
-Record it with `tickets.py stage stopped --note "<why>"` (short, in the user's language: the strip
+Record it with `tickets.py stage stopped --stdin (note: why)` (short, in the user's language: the strip
 shows it), leave everything committed and pushed,
 say why in one paragraph, and report:
 

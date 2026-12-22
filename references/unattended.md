@@ -13,7 +13,8 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 | `git push -f` after a rebase | `git push -q --force-with-lease origin HEAD:<task branch>` |
 | `gh api "repos/o/r/$PATH"` | the whole path written literally: `gh api repos/o/r/pulls/12/comments` |
 | `gh api ... -X POST/PATCH/PUT` for something `gh` has a command for | `gh pr comment`, `gh pr edit`, `gh pr ready` |
-| `gh pr create` without a base | `gh pr create --draft --base <base> --head <task branch> --title "..." --body-file <file>` |
+| `gh pr create` without a base | `gh pr create --draft --base <base> --head <task branch> --title '...' --body-file <file>` |
+| text in double quotes: the shell runs `` ` `` and `$` in it | for `tickets.py`: `--stdin <<'END_OF_TEXT'` (rules, "Names used below"); a pull request's title: single quotes, and `’` for an apostrophe |
 | a commit message that mentions merge or deploy commands | describe them in words: the guard reads heredocs too |
 | a PR body passed inline | write it to a file with the file tool, then `--body-file <file>` |
 | `cd` into a variable | `cd` into the absolute path, written out |

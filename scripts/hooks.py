@@ -103,7 +103,7 @@ def stop(event):
             "Only when the user has just asked to stop the run: record it with the command below, "
             "note `the user stopped it`, and say that giving the request again picks it up. "
             "If a hard stop in the rules applies, record it first with "
-            "`sh <plugin>/scripts/run tickets.py stage stopped --note \"<why>\"` "
+            "`sh <plugin>/scripts/run tickets.py stage stopped --stdin` and a line `note: <why>` (a quoted heredoc) "
             "(in the task worktree {worktree}), then report."
         ).format(**{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")})
         print(json.dumps({"decision": "block", "reason": reason}))

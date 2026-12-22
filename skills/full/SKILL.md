@@ -12,7 +12,7 @@ Read `{refs}/rules.md` first and check that this is the right place (its first s
 Prefix every message with the role speaking (`📋 Iris: ...`).
 
 **State lives on disk.** After every stage:
-`tickets.py stage <name> --next "<the next concrete step>"`, commit the run folder, push (rules §2). When the session restarts or the context was compacted, find the run
+`tickets.py stage <name> --stdin (next: the next concrete step)`, commit the run folder, push (rules §2). When the session restarts or the context was compacted, find the run
 (`sh {scripts}/run task.py list`, then `tickets.py show` in its worktree) and continue from its
 stage. Never redo a finished stage.
 
@@ -28,7 +28,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 ## Stage 0: setup (captain)
 
 - Slug from the idea. `sh {scripts}/run task.py start <slug>`; work in the printed path.
-- `sh {scripts}/run tickets.py new --slug <slug> --mode full --language <the language the user writes in, e.g. en, zh-Hant, ja> --request "<verbatim>" --branch <branch> --base <base>`
+- `sh {scripts}/run tickets.py new --slug <slug> --mode full --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: verbatim)`
 - Read the profile's `rules_files`; skim the repository's structure and its README.
 
 ## Stage 1: PRD (pm, advisor)
@@ -58,9 +58,9 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 ## Stage 3: plan (po)
 
-- Epics: `tickets.py add epic --title "..."`; fill Goal, Requirements (the PRD's R-n it
+- Epics: `tickets.py add epic --stdin (title)`; fill Goal, Requirements (the PRD's R-n it
   covers), Out of scope.
-- Stories: `tickets.py add story --epic E01 --title "..." [--depends E01-S01]`. Each story is one
+- Stories: `tickets.py add story --epic E01 [--depends E01-S01] --stdin (title)`. Each story is one
   reviewable slice that leaves the product working: Story, testable Acceptance criteria,
   **Follows** (the existing code it builds on, by path), Verification. Order them so the
   riskiest assumption is proved first.
@@ -83,7 +83,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 3. `tickets.py mark <id> review`, then **review** in a second subagent (the reviewer), on the story's commits, per
    `{refs}/review.md`. The dev fixes what is real (another subagent call with the findings),
    verifies again, pushes.
-4. `tickets.py mark <id> done --note "<tests run, review result>"`, or `blocked --note "<why>"`
+4. `tickets.py mark <id> done --stdin (note: tests run, review result)`, or `blocked --stdin (note: why)`
    after three failed attempts. A blocked story never stops the others that do not depend on it.
 5. `tickets.py stage build --next "Build <the next story id>"` (or "Stage 5" when none is left).
 
@@ -104,7 +104,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
   documents (linked to the files on the branch) and every story with its status. Decisions
   marked for review come first, each tagged with who should confirm it when the profile's
   `pr.mention` names people for that area.
-- `gh pr create --draft --base <base> --head <branch> --title "<title><suffix>" --body-file <file>`;
+- `gh pr create --draft --base <base> --head <branch> --title '<title><suffix>' --body-file <file>`;
   `tickets.py stage pr --pr <n> --next "Stage 7: CI on the final head of #<n>"`.
 
 ## Stage 7: CI (captain)
