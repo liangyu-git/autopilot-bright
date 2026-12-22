@@ -39,3 +39,8 @@ Every Python test class (`python3 -m unittest discover -s tests`, split per clas
 Result: all test classes pass on Python 3.12 and 3.8. The host rule was also held against ten real rules
 files on this machine: the five that say the host has no node are heard, the others are not. A project with
 pytest in requirements.txt was run for real; Gradle, Maven, .NET, Ruby and PHP were not.
+
+After the review: the scan hears only the plainest host rule and init checks the rest by eye; tests are suggested
+only where there are some, every .NET test project once; CI's own steps are kept; the rehearsal follows
+onFailure, timeouts and commands behind a wrapper. A venv for projects with only a requirements list was left out:
+it needs a folder git does not ignore everywhere, so doctor names the missing tool instead.
