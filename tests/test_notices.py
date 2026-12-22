@@ -35,6 +35,23 @@ class NoticesTest(unittest.TestCase):
                 for text in chinese:
                     self.assertIn(command, text)
 
+    def test_a_sentence_begins_with_a_capital_unless_a_name_does(self):
+        T = messages.Text
+        for detail, language, start in (
+                (T("no check is set, so nothing proves that what a run builds works"), "en", "No check"),
+                (T("gh is not signed in, so no run can open a pull request"), "en", "gh is"),
+                (T("origin has no branch %s any more", "dev"), "fr", "origin has"),
+                (T("%s is not installed here, and the check \"%s\" uses it", "pnpm", "pnpm test"), "en", "pnpm is"),
+                (T("cannot reach origin"), "zh-Hans", "连不上 origin"),
+                (T("origin has no branch %s any more", "dev"), "zh-Hans", "origin 上"),
+                (T("%s is not installed here, and the check \"%s\" uses it", "make", "make x"), "zh-Hant", "這台電腦沒有安裝 make")):
+            self.assertTrue(messages.with_fix(detail, T("gh auth login"), language).startswith(start), (detail, language))
+
+    def test_a_list_is_joined_the_way_the_language_does(self):
+        stops = messages.Text("the repository's Claude hooks stop a run at: %s", ["commit", "mark ready"])
+        self.assertTrue(stops.endswith("commit; mark ready"))
+        self.assertTrue(messages.say(stops, "zh-Hant").endswith("commit、把 pull request 標為可審查"))
+
     def setUp(self):
         self.repo = Repo(CONVENTIONAL)
         self.repo.setup_profile(verify=[])
