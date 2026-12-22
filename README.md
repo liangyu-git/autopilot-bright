@@ -64,7 +64,7 @@ new test commands), it tells you once and carries on.
 While a run is open, one row above your own status line shows where it is:
 
 ```
-🛫 ━━━━● export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ import ────○ share ────🏁  1/3 stops  🔔 2 for you to decide
+🛫 ━━━━● export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ import ────○ share ────🏁  1/3 stops  🔔 2 for you to confirm
 ```
 
 - **A stop is a story** (a bug, in `fix`); one change without stories is a direct flight. The
@@ -79,7 +79,7 @@ While a run is open, one row above your own status line shows where it is:
 - **It waits for you.** After landing it stays until you have seen it and sent a message. When
   the window was in the background, the applause waits too.
 - It never changes your `statusLine` setting, gives way when your own lines fill the space, fits
-  any width, and speaks the language you gave the request in.
+  any width, and speaks English and Chinese (any other language gets English).
 - Turn it off with `"flight": {"enabled": false}` in the profile; `"motion": false` keeps it
   still. It needs a terminal and a Claude Code with plugin modules (seen working on 2.1.354).
 
