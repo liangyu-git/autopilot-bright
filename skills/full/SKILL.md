@@ -75,7 +75,8 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 ## Stage 4: build (dev, reviewer)
 
-`tickets.py stage build --next "Build <first story id>"`. Then, until `tickets.py next` prints `none`:
+`tickets.py stage build --next "Build <first story id>"`. Then, until `tickets.py next` prints `none`
+(under it, `<id> waits for <ids>` names each story that waits for a blocked one: `tickets.py mark <id> blocked --note "waits for <ids>"`):
 
 1. `tickets.py mark <id> in-progress`.
 2. **Build** in a subagent (the dev): implement the story in the worktree following its

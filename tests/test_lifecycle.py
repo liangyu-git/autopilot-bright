@@ -51,6 +51,37 @@ class LifeTestCase(RunTestCase):
         self.repo.git("push", "-q", "origin", branch, cwd=there)
 
 
+class NewTest(LifeTestCase):
+    def test_a_run_is_made_only_on_its_own_branch(self):
+        started = self.start("login")
+        args = ("new", "--slug", "login", "--mode", "fix", "--request", "x", "--branch", started["branch"])
+        said = self.refused("tickets.py", *args)
+        self.assertIn(started["branch"], said)
+        self.assertFalse((self.repo.root / ".autopilot").exists())
+        self.t(*args, cwd=started["path"])
+
+    def test_a_second_new_says_the_run_is_there(self):
+        path, branch = self.new()
+        said = self.refused("tickets.py", "new", "--slug", "login", "--mode", "quick", "--request", "x", cwd=path)
+        self.assertIn("tickets.py show", said)
+
+    def test_a_story_waits_only_for_stories(self):
+        path, _ = self.new(mode="full")
+        self.t("add", "epic", "--title", "a", cwd=path)
+        self.t("add", "story", "--epic", "E01", "--title", "a", cwd=path)
+        for wrong in ("E01", "E01-S01,E01-S09"):
+            said = self.refused("tickets.py", "add", "story", "--epic", "E01", "--title", "b", "--depends", wrong, cwd=path)
+            self.assertIn(wrong.split(",")[-1], said)
+        for title, depends in (("b", "E01-S01"), ("c", "E01-S01, E01-S02")):
+            self.t("add", "story", "--epic", "E01", "--title", title, "--depends", depends, cwd=path)
+        for n in "123":
+            self.t("mark", "E01-S0" + n, "ready", cwd=path)
+        self.assertEqual(self.t("next", cwd=path).split()[0], "E01-S01")
+        self.t("mark", "E01-S01", "blocked", cwd=path)
+        self.assertEqual(self.t("next", cwd=path).splitlines(),
+                         ["none", "E01-S02 waits for E01-S01", "E01-S03 waits for E01-S01, E01-S02"])
+
+
 class OtherMachineTest(LifeTestCase):
     def test_commits_pushed_by_somebody_else_come_along(self):
         path, branch = self.run_on("login")
@@ -385,6 +416,17 @@ class RouteTest(LifeTestCase):
         for n in "12":
             self.t("stage", "done", cwd=paths[n])
         self.assertEqual(self.view()["phase"], "landed")
+
+
+class SkillTextTest(unittest.TestCase):
+    def text(self, rel):
+        return re.sub(r"\s+", " ", (ROOT / rel).read_text(encoding="utf-8"))
+
+    def test_the_skills_go_on_with_a_run_that_is_there_and_record_the_pull_request(self):
+        for name in ("quick", "full", "fix"):
+            text = self.text("skills/%s/SKILL.md" % name)
+            self.assertIn("`run`", text, name)
+            self.assertIn("tickets.py stage pr --pr", text, name)
 
 
 if __name__ == "__main__":
