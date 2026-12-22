@@ -1,7 +1,7 @@
 ---
 id: E02-S01
 title: Detection and rehearsal
-status: review
+status: done
 epic: E02
 depends: E01-S02
 ---
@@ -44,3 +44,5 @@ After the review: the scan hears only the plainest host rule and init checks the
 only where there are some, every .NET test project once; CI's own steps are kept; the rehearsal follows
 onFailure, timeouts and commands behind a wrapper. A venv for projects with only a requirements list was left out:
 it needs a folder git does not ignore everywhere, so doctor names the missing tool instead.
+
+- 2026-12-22T13:54 done: ten review findings handled

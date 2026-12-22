@@ -1,7 +1,7 @@
 ---
 id: E04-S01
 title: English README, reference page and demo
-status: ready
+status: review
 epic: E04
 depends: E03-S02
 ---

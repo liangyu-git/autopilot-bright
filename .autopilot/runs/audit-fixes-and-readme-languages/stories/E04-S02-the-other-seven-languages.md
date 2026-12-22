@@ -1,7 +1,7 @@
 ---
 id: E04-S02
 title: The other seven languages
-status: ready
+status: review
 epic: E04
 depends: E04-S01
 ---
