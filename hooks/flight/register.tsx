@@ -14,6 +14,8 @@ const SEEN_MS = 3000
 const DAY_MS = 86_400_000
 const BEFORE_THE_FIX = ['setup', 'triage']
 
+/** Where this clone keeps the flights, and the one of the session the person is in. */
+let folder: string | undefined
 let file: string | undefined
 let flight: Flight | undefined
 let tick = 0
@@ -59,11 +61,23 @@ const load = async ($: EngineInterface) => {
   }
 }
 
+/** `/clear` and `/resume` put another session in this process, and no start event says so. */
+const settle = async ($: EngineInterface) => {
+  const current = folder && `${folder}/${await $.session.id()}.json`
+  if (current === file) return
+  clear()
+  file = current
+  await load($)
+}
+
 const step = async ($: EngineInterface) => {
   if (!flight) return rest()
   tick += 1
   now = await $.clock.now()
-  if (tick % REREAD === 0) await load($)
+  if (tick % REREAD === 0) {
+    await settle($)
+    await load($)
+  }
   if (!flight) return $.ui.invalidate('ui.render')
   const focus = (await $.state.get({ plugin: 'engine', key: 'focus' } as const)).value
   if (isOver()) {
@@ -97,21 +111,20 @@ const captain = async ($: EngineInterface): Promise<string> => {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    // Another session begins here too, after /clear or a resume.
-    file = undefined
+    folder = file = undefined
     clear()
     if (!e.isInteractive || e.surface !== 'terminal') return started
     try {
       const git = await $.process.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'])
       if (git.exitCode === 0) {
-        file = `${git.stdout.trim()}/autopilot/flights/${await $.session.id()}.json`
+        folder = `${git.stdout.trim()}/autopilot/flights`
         const motion = (await $.config.list()).find(row => /reduce.*motion/i.test(row.key))
         isStill = motion?.value === true
-        await load($)
+        await settle($)
         if (flight) await fly($)
       }
     } catch {
-      file = undefined
+      folder = file = undefined
     }
 
     return started
@@ -119,9 +132,10 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
-    if (!file) return ran
+    if (!folder) return ran
     try {
       if (e.command.includes('tickets.py')) {
+        await settle($)
         await load($)
         await fly($)
       }
@@ -152,6 +166,11 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    if (folder) {
+      const before = file
+      await settle($).catch(() => undefined)
+      if (file !== before) await fly($).catch(() => undefined)
+    }
     // Only the person's own Enter in this terminal: not a notification, a schedule or their phone.
     if (file && isOver() && seenAt !== undefined && e.origin?.kind === 'composer') {
       if ((await $.clock.now()) - seenAt >= SEEN_MS) {

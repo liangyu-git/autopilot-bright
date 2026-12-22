@@ -196,3 +196,50 @@ test('from the run to the landing, until the person who saw it writes', async ($
   expect(await shows(/PR #12/, REST)).toBe(false)
   expect(held).toBeUndefined()
 })
+
+test('after /clear the strip follows the new session', async ($, on) => {
+  mock.clock(on, { now: START + 60_000 })
+  let id = 'one'
+  const held: Record<string, string> = {}
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo/.git\n', stderr: '' } }) as never)
+  on('session.id', () => ({ value: id }) as never)
+  on('config.list', () => ({ value: [] }) as never)
+  on('fs.read', (_, e) => {
+    const text = held[String((e as { path?: string }).path).replace(/^.*flights\/|\.json$/g, '')]
+    if (text === undefined) throw new Error('ENOENT')
+
+    return { value: text } as never
+  })
+  on('state.get', () => ({ value: { value: 'focused', version: 1 } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.call', () => ({ result: {} }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>own lines</Text>
+  })
+  const isShown = async () => {
+    const ui = await $.ui.mount({ plugin: 'autopilot', component: 'StatusLine', surface: 'terminal', props: LINE })
+    const found = await ui.find({ type: 'Text', text: /✈/ })
+    await ui.unmount()
+
+    return found !== undefined
+  }
+  const write = () => $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } } as never)
+
+  held.one = JSON.stringify(flight())
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await isShown()).toBe(true)
+
+  id = 'two'
+  await write()
+  expect(await isShown()).toBe(false)
+  held.two = JSON.stringify(flight())
+  await $.tool.call({ tool: 'Bash', command: 'sh x/run tickets.py new' } as never)
+  expect(await isShown()).toBe(true)
+
+  id = 'one'
+  await write()
+  expect(await isShown()).toBe(true)
+})

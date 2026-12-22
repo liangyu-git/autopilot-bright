@@ -161,7 +161,8 @@ The user was away and reads this first. In the language they write in:
 
 ## Hard stops
 
-Record it with `tickets.py stage stopped --note "<why>"`, leave everything committed and pushed,
+Record it with `tickets.py stage stopped --note "<why>"` (short, in the user's language: the strip
+shows it), leave everything committed and pushed,
 say why in one paragraph, and report:
 
 - The request carries no change at all, or two readings of it would build different things and
