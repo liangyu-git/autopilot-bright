@@ -11,6 +11,7 @@ import collections
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -398,14 +399,54 @@ def package_manager(folder):
     return "npm"
 
 
+def uses_pytest(folder):
+    """Whether pytest runs the tests of a Python project that has no pyproject to say so."""
+    if any((folder / f).is_file() for f in ("pytest.ini", "conftest.py", "tests/conftest.py", "test/conftest.py")):
+        return True
+    if "[tool:pytest]" in read(folder, "setup.cfg") or re.search(r"^\[pytest\]", read(folder, "tox.ini"), re.M):
+        return True
+    lists = [p for pattern in ("*requirements*.txt", "requirements/*.txt", "Pipfile") for p in folder.glob(pattern)]
+    return any(re.search(r"^\s*pytest\b(?!-)", read(folder, p.relative_to(folder)), re.M) for p in lists)
+
+
+def wrapper(folder, name, installed):
+    """The project's own copy of a build tool when it has one, else the installed tool."""
+    if not (folder / name).is_file():
+        return installed
+    return ("./" if os.access(str(folder / name), os.X_OK) else "sh ") + name
+
+
+def has_any(folder, *patterns):
+    return any(True for pattern in patterns for _ in folder.glob(pattern))
+
+
+def dotnet_test(folder):
+    """`dotnet test`, naming what to test when the folder does not hold exactly one candidate."""
+    projects = [p for ext in ("csproj", "fsproj") for pattern in ("*.", "*/*.", "*/*/*.") for p in folder.glob(pattern + ext)]
+    tests = sorted(p for p in projects if re.search(r"Tests?$", p.stem)
+                   or re.search(r"Microsoft\.NET\.Test\.Sdk|MSTest\.Sdk", read(folder, p.relative_to(folder))))
+    if not tests:
+        return None
+    solutions = sorted(p for pattern in ("*.sln", "*.slnx") for p in folder.glob(pattern))
+    here = solutions + [p for p in projects if p.parent == folder]
+    if len(here) == 1 and (solutions or here == tests):
+        return "dotnet test"
+    return "dotnet test " + shlex.quote(str((solutions or tests)[0].relative_to(folder)))
+
+
+NOT_OURS = {"node_modules", "vendor", ".venv", "venv"}
+
+
 def commands(root):
-    """Check commands per project folder: the root and package folders two levels down."""
+    """Check commands per project folder: the root and package folders two levels down. A kind is a
+    key ("test"); a second language in the same folder adds its own ("test php")."""
     out = []
     folders = [root] + sorted(
         p.parent for pat in ("*/package.json", "*/*/package.json", "*/pyproject.toml",
-                             "*/*/pyproject.toml", "*/go.mod", "*/Cargo.toml",
-                             "*/Package.swift")
-        for p in root.glob(pat) if "node_modules" not in str(p)
+                             "*/*/pyproject.toml", "*/go.mod", "*/Cargo.toml", "*/Package.swift",
+                             "*/pytest.ini", "*/requirements*.txt", "*/Pipfile", "*/pom.xml", "*/build.gradle",
+                             "*/build.gradle.kts", "*/Gemfile", "*/composer.json")
+        for p in root.glob(pat) if not NOT_OURS & set(p.relative_to(root).parts)
     )
     seen = set()
     for folder in folders:
@@ -414,6 +455,10 @@ def commands(root):
         seen.add(folder)
         rel = "." if folder == root else str(folder.relative_to(root))
         found = {}
+
+        def add(kind, run, language):
+            found[kind if kind not in found else "%s %s" % (kind, language)] = run
+
         pkg = folder / "package.json"
         if pkg.is_file():
             try:
@@ -433,21 +478,50 @@ def commands(root):
                 if name in scripts:
                     found[name] = "%s run %s" % (pm, name)
         py = folder / "pyproject.toml"
-        if py.is_file():
-            text = py.read_text(encoding="utf-8", errors="replace")
-            runner = "uv run " if (folder / "uv.lock").exists() else ("poetry run " if "[tool.poetry]" in text else "")
-            if "pytest" in text:
-                found["test"] = runner + "pytest"
-            if "[tool.ruff" in text:
-                found["lint"] = runner + "ruff check ."
-            if "[tool.mypy" in text:
-                found["typecheck"] = runner + "mypy ."
+        text = read(folder, "pyproject.toml")
+        runner = ("uv run " if (folder / "uv.lock").exists() else "poetry run " if "[tool.poetry]" in text
+                  else "pipenv run " if (folder / "Pipfile").exists() else "")
+        if "pytest" in text or uses_pytest(folder):
+            # Without a project to install, `python3 -m` puts the folder itself on the import path.
+            add("test", runner + "pytest" if runner or py.is_file() else "python3 -m pytest", "python")
+        if "[tool.ruff" in text:
+            add("lint", runner + "ruff check .", "python")
+        if "[tool.mypy" in text:
+            add("typecheck", runner + "mypy .", "python")
         if (folder / "go.mod").is_file():
-            found.setdefault("test", "go test ./...")
-            found.setdefault("lint", "go vet ./...")
+            add("test", "go test ./...", "go")
+            add("lint", "go vet ./...", "go")
         if (folder / "Cargo.toml").is_file():
-            found.setdefault("test", "cargo test")
-            found.setdefault("lint", "cargo clippy -- -D warnings")
+            add("test", "cargo test", "rust")
+            add("lint", "cargo clippy -- -D warnings", "rust")
+        # The modules of one Maven or Gradle build are tested from its top.
+        if (folder / "pom.xml").is_file() and (folder == root or not (root / "pom.xml").is_file()):
+            add("test", wrapper(folder, "mvnw", "mvn") + " -q test", "java")
+        elif has_any(folder, "*.gradle", "*.gradle.kts") and (folder == root or not has_any(root, "*.gradle", "*.gradle.kts")):
+            gradle = wrapper(folder, "gradlew", "gradle")
+            if has_any(folder, "src/test", "*/src/test", "*/*/src/test"):
+                add("test", gradle + " test", "java")
+            elif has_any(folder, "src/*Test", "*/src/*Test"):  # Kotlin Multiplatform has no task named test
+                add("test", gradle + " check", "java")
+        if folder == root and dotnet_test(folder):
+            add("test", dotnet_test(folder), "dotnet")
+        if (folder / "Gemfile").is_file():
+            if (folder / "spec").is_dir():
+                add("test", "bundle exec rspec", "ruby")
+            elif (folder / "test").is_dir() and (folder / "bin/rails").is_file():
+                add("test", "bin/rails test", "ruby")
+            elif (folder / "test").is_dir() and (folder / "Rakefile").is_file():
+                add("test", "bundle exec rake test", "ruby")
+        if (folder / "composer.json").is_file():
+            try:
+                scripts = json.loads(read(folder, "composer.json")).get("scripts") or {}
+            except ValueError:
+                scripts = {}
+            if "test" in scripts:
+                add("test", "composer test", "php")
+            elif has_any(folder, "phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml"):
+                add("test", "vendor/bin/phpunit", "php")
+            add("install", "composer install", "php")  # vendor/ is never in a new worktree
         mk = folder / "Makefile"
         if mk.is_file():
             targets = re.findall(r"^([a-zA-Z][\w-]*):", mk.read_text(encoding="utf-8", errors="replace"), re.M)
@@ -458,12 +532,12 @@ def commands(root):
             found.setdefault("build", "swift build")
             if (folder / "Tests").is_dir():
                 found.setdefault("test", "swift test")
-        if "test" not in found and not py.is_file() and folder == root:
+        if "test" not in found and folder == root:
             for tests in ("tests", "test"):
                 if list((folder / tests).glob("test_*.py")):
                     # -t . fails on a folder that is no package, and relative imports in one need it.
                     top = " -t ." if (folder / tests / "__init__.py").is_file() else ""
-                    found["test"] = "python3 -m unittest discover -s %s%s" % (tests, top)
+                    found["test"] = "%spython3 -m unittest discover -s %s%s" % (runner, tests, top)
                     break
         if found:
             out.append({"folder": rel, "commands": found})
@@ -494,7 +568,7 @@ def claude_setup(root):
 
 def tools():
     names = ("git", "gh", "python3", "node", "pnpm", "npm", "yarn", "bun", "uv", "docker",
-             "go", "cargo", "make", "ssh")
+             "go", "cargo", "java", "dotnet", "ruby", "php", "composer", "make", "ssh")
     return {n: bool(shutil.which(n)) for n in names}
 
 

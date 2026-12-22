@@ -65,8 +65,8 @@ def defaults(scan):
                 verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
                 break
         else:
-            for key in ("lint", "typecheck", "type-check", "test"):
-                if key in cmds:
+            for kind in ("lint", "typecheck", "type-check", "test"):
+                for key in [k for k in cmds if k.split(" ")[0] == kind]:
                     verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
     # What CI checks beyond the project files: test, check, lint and audit steps; builds,
     # packaging and anything that runs a built app are CI's own business.
@@ -122,9 +122,8 @@ def defaults(scan):
         "worktree_dir": "~/%s-autopilot" % (re.sub(r"[^\w.-]+", "-", root.name).strip("-") or "repo"),
         # A new worktree has no installed packages: install them before anything is verified.
         "worktree_setup": [] if hints.get("never_on_host") else [
-            g["commands"]["install"] if g["folder"] == "." else
-            "cd %s && %s" % (shlex.quote(g["folder"]), g["commands"]["install"])
-            for g in scan.get("commands") or [] if "install" in g["commands"]],
+            run if g["folder"] == "." else "cd %s && %s" % (shlex.quote(g["folder"]), run)
+            for g in scan.get("commands") or [] for key, run in g["commands"].items() if key.split(" ")[0] == "install"],
         "worktree_copy": [p for p in (".env", ".env.local") if (root / p).is_file()],
         "docs_to_update": scan.get("docs") or [],
         "team": {role: {"name": t["name"], "icon": t["icon"]} for role, t in TEAM.items()},
