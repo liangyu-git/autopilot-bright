@@ -28,6 +28,22 @@ STYLES = ("bracket-sections", "conventional", "ticket-prefix", "gitmoji", "plain
 MERGE_POLICIES = ("ask", "after-ci")
 
 
+INSTALLING = re.compile(r"\b(pip3?|npm|pnpm|yarn|bun|uv|poetry|gem|bundle|composer|apt|apt-get|brew)\s+"
+                        r"(?:-\S+\s+)*(install|ci|add|sync|require|update)\b")
+
+
+def plain_form(run):
+    """A check without what does not change which tests it runs, to see the same suite in two spellings."""
+    words = run.split()
+    if words and words[0] in ("docker", "podman", "ssh"):
+        return " ".join(words)
+    words = [w for w in words if w not in ("-v", "-q", "--verbose", "--quiet", "-B", "--batch-mode", "--no-daemon")]
+    text = re.sub(r"^python3(\.\d+)?\b", "python", " ".join(words))
+    text = re.sub(r"^python -m pytest\b", "pytest", text)
+    text = re.sub(r"^(npm|pnpm|yarn|bun) run ", r"\1 ", text)
+    return re.sub(r" -t \.(?= |$)", "", text) if " unittest " in text else text
+
+
 def defaults(scan):
     """Every answer init would recommend, so a user who accepts them answers nothing."""
     repo = scan.get("repo") or {}
@@ -54,14 +70,12 @@ def defaults(scan):
                     verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
     # What CI checks beyond the project files: test, check, lint and audit steps; builds,
     # packaging and anything that runs a built app are CI's own business.
-    def plain_form(run):
-        return re.sub(r"^(npm|pnpm|yarn|bun) run ", r"\1 ", " ".join(run.replace(" -v", "").split()))
-
     known = {(e["cwd"], plain_form(e["run"])) for e in verify}
     for entry in scan.get("ci_steps") or []:
         step, cwd = entry["run"], entry["cwd"]
         plain = (cwd, plain_form(step))
-        if (re.search(r"\b(test|tests|check|verify|lint|audit)\b", step)
+        if (re.search(r"\b((py|unit)?tests?|check|verify|lint|audit|rspec|phpunit)\b", step)
+                and not INSTALLING.search(step)
                 and not re.match(r"^[\"']?(\./)?(dist|build|out)/", step) and plain not in known):
             verify.append({"name": "ci: " + step[:60], "cwd": cwd, "run": step})
             known.add(plain)
