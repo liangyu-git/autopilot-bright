@@ -18,6 +18,8 @@ export type Flight = {
   captain: string
   team: Record<string, string>
   checks: string[]
+  /** The session stopped with nothing in the background that would wake it. */
+  resting?: boolean
   event?: { kind: 'done' | 'skipped'; name: string; at: number }
   view: {
     stops: Stop[]
@@ -49,6 +51,10 @@ export type Moment = {
 const EVENT_MS = 8000
 /** Names in full as far as they fit, then cut shorter. */
 const NAME_CELLS = [28, 18, 12]
+/** News up to this long is said whole beside the plane, or the route gives way; longer news is cut. */
+const NEWS_CELLS = 40
+/** The leg being flown: long enough, in a wide window, for such news on one side of the plane. */
+const LONGEST = 2 * (NEWS_CELLS + 2)
 
 /** Cells a text takes: CJK, full-width forms and emoji are two wide. */
 export const width = (text: string): number =>
@@ -154,14 +160,14 @@ const track = (
   const others = legs.length - 1
   const least = hasNames ? 4 : 3
   const short = others ? Math.min(9, Math.max(least, Math.floor((free - 36) / others))) : 0
-  const long = Math.min(others ? 48 : 72, free - short * others)
+  const long = Math.min(LONGEST, free - short * others)
   if (long < (others ? 24 : 16)) return undefined
 
   const at = along(flight, moment.now)
   // News that would be cut short is worth more than the route: a plainer plan says it whole.
   const steady = Math.round(at * (long - 1))
   const space = legs.some(leg => leg.state === 'now') ? Math.max(long - steady - 2, steady - 1) : long
-  if (news && space < Math.min(width(news.text), 30) + 2) return undefined
+  if (news && space < Math.min(width(news.text), NEWS_CELLS) + 2) return undefined
 
   const flying = legs.findIndex(leg => leg.state === 'now')
   const wide = flying >= 0 ? flying : legs.length - 1

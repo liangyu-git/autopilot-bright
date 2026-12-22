@@ -20,8 +20,8 @@ ENDED = ("done", "stopped")
 # stop only when the work is done.
 DIRECT = {"setup": (0, 0.08), "prd": (0.05, 0.15), "design": (0.1, 0.2), "plan": (0.1, 0.2), "triage": (0, 0.1),
           "api-gate": (0.1, 0.2), "fix": (0.15, 0.5), "change": (0.15, 0.5), "build": (0.15, 0.5),
-          "review": (0.5, 0.65), "verify": (0.65, 0.8), "pr": (0.8, 0.9), "ci": (0.9, 0.95)}
-LAST_LEG = {"verify": (0.1, 0.5), "review": (0.1, 0.5), "pr": (0.5, 0.8), "ci": (0.8, 0.95)}
+          "verify": (0.5, 0.65), "review": (0.65, 0.8), "pr": (0.8, 0.9), "ci": (0.9, 0.95)}
+LAST_LEG = {"verify": (0.1, 0.5), "review": (0.1, 0.5), "pr": (0.5, 0.8), "fix": (0.5, 0.8), "ci": (0.8, 0.95)}
 STORY = {"in-progress": (0.05, 0.6), "review": (0.6, 0.9)}
 # Who is at work in a stage, for the line that animates while Claude works.
 ROLES = {"setup": "captain", "triage": "qa", "prd": "pm", "design": "architect", "plan": "po", "api-gate": "po",
@@ -143,7 +143,7 @@ def draw(flight):
     elif stories:
         view["leg"] = list(LAST_LEG.get(stage, (0, 0.05)))
     else:
-        view["leg"] = list(DIRECT.get(stage, (0, 0.1)))
+        view["leg"] = list(direct(stage, view["pr"]))
         if main and main["mode"] == "full" and stage in BEFORE_STORIES + ("build",):
             view["phase"] = "gate"
     if main and waits_for_ci(flight, main):
@@ -157,6 +157,11 @@ def draw(flight):
 
 def waits_for_ci(flight, run):
     return run["stage"] == "ci" or bool(run["stage"] == "pr" and run["pr"] and flight["waits_for_ci"])
+
+
+def direct(stage, pr):
+    # Mending what CI found is close to the end, not back where the building was.
+    return DIRECT["pr"] if stage == "fix" and pr else DIRECT.get(stage, (0, 0.1))
 
 
 def doing(state):
@@ -283,6 +288,19 @@ def drop(path, flight, slug):
         write(path, flight)
     else:
         path.unlink()
+
+
+def rest(session, is_resting):
+    """The session stopped: with nothing in the background nobody wakes it, and the strip says so."""
+    def note():
+        path = session_file(session)
+        if not path or not path.is_file():
+            return
+        with locked(path):
+            flight = read(path)
+            if flight and flight.get("resting", False) != is_resting:
+                write(path, dict(flight, resting=is_resting))
+    quietly(note)
 
 
 def land():
