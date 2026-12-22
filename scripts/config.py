@@ -244,13 +244,84 @@ def branch_prefixes(p):
     return out
 
 
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
+INTERPRETERS = SHELLS | {"python", "node", "ruby", "perl", "php"}
+# What takes something away, and what runs any command it is given.
+NEVER = {"rm", "rmdir", "unlink", "shred", "mv", "dd", "truncate", "rimraf", "del-cli", "--delete", "-delete", "prune", "destroy", "delete",
+         "down", "sudo", "doas", "su", "eval", "exec", "env", "xargs", "busybox"}
+# What starts the program named after it, alone or with a word of its own.
+LAUNCHERS = {"npx", "bunx", "uvx", "uv run", "poetry run", "pipenv run", "pdm run", "hatch run", "bundle exec", "pnpm exec", "pnpm dlx",
+             "npm exec", "yarn exec", "yarn dlx", "composer exec"}
+# More words only choose what these check, and how: a run may ask them for a single test.
+CHECKERS = {"pytest", "py.test", "unittest", "tox", "nox", "jest", "vitest", "mocha", "ava", "playwright", "cypress", "eslint", "stylelint",
+            "prettier", "biome", "tsc", "vue-tsc", "mypy", "pyright", "ruff", "flake8", "pylint", "rspec", "rubocop", "phpunit", "phpstan",
+            "pest", "ctest", "shellcheck", "golangci-lint"}
+CHECKING = re.compile(r"(npm|pnpm|yarn|bun) (test|run [\w@][\w@:./-]*)|(go|cargo|dotnet|swift|deno|flutter|dart|composer) (test|vet|clippy|check|lint)")
+
+
+def program(word):
+    """rm for /bin/rm, python for python3.11."""
+    return re.sub(r"(?<=[a-z])[\d.]+$", "", word.rsplit("/", 1)[-1].lower())
+
+
+def reads_its_orders(name, args):
+    """Whether a shell or an interpreter is not told in its arguments which file or module to run."""
+    if name == "node" and "--test" in args and not any(re.match(r"-(e|p|r|i|-eval|-print|-require|-import)", a) for a in args):
+        return False
+    for n, arg in enumerate(args):
+        if arg == "-m":
+            return name != "python" or not args[n + 1:]
+        if arg.startswith("<") or re.match(r"-\w*[csi]|-$" if name in SHELLS else r"-\w*[cepri]$|-$|--(eval|print|require|import|run)", arg):
+            return True
+        if not arg.startswith("-"):
+            return n > 0 and not re.search(r"[./]", arg)  # after an option it may be its value: -o pipefail
+    return True
+
+
+def rule_end(part):
+    """How the allow rule of one command ends: ":*" lets more words follow, "" lets it run as it is written.
+    None: no rule. It takes something away or runs whatever it is handed, so a person says yes each time."""
+    try:
+        words = shlex.split(part)
+    except ValueError:
+        return None
+    if not words or words[0].startswith("$"):
+        return None
+    if re.search(r"\$\(|`", part) and (NEVER | INTERPRETERS) & {program(w) for w in re.findall(r"[\w./-]+", part)}:
+        return None
+    starts = 0
+    while words:
+        starts = next((n for n in (1, 2) if " ".join([program(words[0])] + words[1:n]) in LAUNCHERS), 0)
+        if not starts:
+            break
+        words = words[starts:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+    if not words:
+        return None  # a launcher alone
+    name, args = program(words[0]), words[1:]
+    if name in CHECKERS or CHECKING.match(" ".join([name] + args)):
+        return ":*"
+    if name == "git" or name in INTERPRETERS and reads_its_orders(name, args):
+        return None  # what a run needs of git has rules of its own
+    if name == "python" and "-m" in args and args[args.index("-m") + 1] in CHECKERS:
+        return ":*"
+    words = " ".join(words).split()  # also what stands in quotes, for another machine or container
+    for n, word in enumerate(words):
+        if program(word) in NEVER or n and program(word) in INTERPRETERS and reads_its_orders(program(word), words[n + 1:]):
+            return None
+    return ""
+
+
 def check_rules(run):
-    """An allow rule for each command in a check: Claude Code looks at them one by one. What removes
-    files is left to a person."""
-    from rehearse import split
-    ways = split(run)
-    parts = [run] if ways is None else [part for one in ways for part in one]
-    return ["Bash(%s:*)" % part for part in parts if not re.match(r"(cd|rm|rmdir|mv|sudo)\s", part)]
+    """An allow rule for each command in a check, for Claude Code looks at them one by one. It reaches no
+    further than the check, but for the arguments of what only checks."""
+    from rehearse import READ_ONLY, split
+    out = []
+    for ways in split(run) or []:
+        end = None if READ_ONLY.match(ways[-1]) or program(ways[-1].split()[0]) == "find" else rule_end(ways[-1])
+        out += [] if end is None else ["Bash(%s%s)" % (way, end) for way in ways]
+    return out
 
 
 def permission_rules(p, plugin_scripts):
