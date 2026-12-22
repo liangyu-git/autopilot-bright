@@ -424,7 +424,9 @@ def commands(root):
         if "test" not in found and not py.is_file() and folder == root:
             for tests in ("tests", "test"):
                 if list((folder / tests).glob("test_*.py")):
-                    found["test"] = "python3 -m unittest discover -s %s -t ." % tests
+                    # -t . fails on a folder that is no package, and relative imports in one need it.
+                    top = " -t ." if (folder / tests / "__init__.py").is_file() else ""
+                    found["test"] = "python3 -m unittest discover -s %s%s" % (tests, top)
                     break
         if found:
             out.append({"folder": rel, "commands": found})

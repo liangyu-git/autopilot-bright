@@ -95,6 +95,16 @@ class IconTest(unittest.TestCase):
         self.assertEqual(common.member({"team": {"dev": {"name": "Jo"}}}, "dev"), "\U0001F4BB Jo")
 
 
+UNITTEST_FILE = """import unittest
+%s
+
+
+class T(unittest.TestCase):
+    def test_x(self):
+        self.assertEqual(X, 1)
+"""
+
+
 class ScanPartsTest(unittest.TestCase):
     def test_the_check_the_rules_ask_for_comes_first(self):
         rules = ("2. Run `swift test` to check parsing.\n"
@@ -138,6 +148,34 @@ class ScanPartsTest(unittest.TestCase):
             self.assertEqual(profile["worktree_setup"], ["npm ci"])
             self.assertEqual(profile["worktree_dir"], "~/my-app-autopilot")
             self.assertEqual([v["run"] for v in profile["verify"]], ["npm run test"])
+
+    def run_suggested_unittest(self, files):
+        """The unittest command the scan suggests for a project with these files, after running it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "app.py").write_text("X = 1\n")
+            (root / "tests").mkdir()
+            for name, text in files.items():
+                (root / "tests" / name).write_text(text)
+            cmds, _ = scan.commands(root)
+            command = cmds[0]["commands"]["test"]
+            args = command.split()
+            self.assertEqual(args[0], "python3")
+            out = subprocess.run([sys.executable] + args[1:], cwd=str(root), stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, universal_newlines=True)
+            self.assertEqual(out.returncode, 0, out.stdout)
+            self.assertIn("Ran 1 test", out.stdout)
+            return command
+
+    def test_the_unittest_command_runs_without_an_init_file(self):
+        command = self.run_suggested_unittest({"test_app.py": UNITTEST_FILE % "from app import X"})
+        self.assertEqual(command, "python3 -m unittest discover -s tests")
+
+    def test_the_unittest_command_runs_with_an_init_file_and_relative_imports(self):
+        command = self.run_suggested_unittest({
+            "__init__.py": "", "helpers.py": "from app import X\n",
+            "test_app.py": UNITTEST_FILE % "from .helpers import X"})
+        self.assertEqual(command, "python3 -m unittest discover -s tests -t .")
 
     def test_settings_that_are_not_json_are_left_alone(self):
         repo = Repo(CONVENTIONAL)
