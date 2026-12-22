@@ -1,7 +1,7 @@
 ---
 id: E05-S01
 title: Read everything again and fix what is real
-status: ready
+status: in-progress
 epic: E05
 depends: E04-S02
 ---

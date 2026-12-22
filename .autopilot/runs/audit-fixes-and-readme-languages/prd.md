@@ -64,6 +64,10 @@ Says it right
 - R-18b: updating the plugin alone never reports that the repository changed.
 - R-19 (23, 24, 26): the broken sentence, the manifest's promise and the update steps are right.
 - R-20 (25): CI validates the plugin and runs the strip's tests.
+- R-26 (added by the user during the run): no document, page, demo or message names the roles by a person's name.
+  The default name of a role is its job: Captain, PM, Advisor, PO, UX Designer, Architect, Developer, Reviewer, QA. A
+  user who wants names sets them at init, and then they are shown. The captain's announcement without a name of its own says
+  "Captain", not "Captain Captain". Profiles that hold the old default names get the jobs through /autopilot:update.
 
 README
 - R-21: README in English, 繁體中文, 简体中文, 日本語, 한국어, Español, Français and Deutsch, linked to

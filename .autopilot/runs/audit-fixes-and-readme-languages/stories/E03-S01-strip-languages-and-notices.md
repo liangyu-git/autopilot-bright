@@ -1,7 +1,7 @@
 ---
 id: E03-S01
 title: Strip languages and notices
-status: in-progress
+status: review
 epic: E03
 depends: E02-S01
 ---

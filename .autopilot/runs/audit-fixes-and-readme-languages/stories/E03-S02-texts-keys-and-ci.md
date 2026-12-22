@@ -1,7 +1,7 @@
 ---
 id: E03-S02
 title: Texts, keys and CI
-status: ready
+status: review
 epic: E03
 depends: E03-S01
 ---
