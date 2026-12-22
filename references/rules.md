@@ -31,7 +31,8 @@ the exact lines to type, in their language, ready to paste. Never work around it
   the report what is still open, in plain words with its fix. When `start` refuses, the run
   ends there: its message is the report, what is wrong and the fix, no error dump. Never start
   with another base branch or remote to get round it: which one is right is the user's to say. The one
-  exception: when it says the work was merged already, it names a start that is free; use that one.
+  exceptions: when it says the work was merged already, it names a start that is free, use that one; when it
+  says the branch went on in two places, it names the git step that puts them together, take it and start again.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout is never touched.
 - **Text** (a request, a decision, a note, a title, a next step with details) goes to `tickets.py` on

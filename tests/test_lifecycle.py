@@ -51,6 +51,44 @@ class LifeTestCase(RunTestCase):
         self.repo.git("push", "-q", "origin", branch, cwd=there)
 
 
+class OtherMachineTest(LifeTestCase):
+    def test_commits_pushed_by_somebody_else_come_along(self):
+        path, branch = self.run_on("login")
+        self.mate(branch)
+        self.start("login")
+        self.assertTrue((path / "mate.txt").exists())
+        self.mate(branch, "two.txt")
+        self.repo.script("task.py", "finish", "login", "--force")
+        self.start("login")
+        self.assertTrue((path / "two.txt").exists())
+
+    def test_two_histories_stop_the_start_and_lose_nothing(self):
+        path, branch = self.run_on("login")
+        self.mate(branch)
+        self.grow(path, "mine.txt")
+        for folder_is_there in (True, False):
+            said = self.refused("task.py", "start", "login")
+            self.assertIn("git rebase origin/" + branch, said)
+            self.assertIn("feat: mate.txt", said)
+            if folder_is_there:
+                self.repo.script("task.py", "finish", "login", "--force")
+        self.repo.git("rebase", "-q", "origin/" + branch, cwd=path)
+        self.start("login")
+        self.assertTrue((path / "mate.txt").exists() and (path / "mine.txt").exists())
+
+    def test_our_own_rebase_that_was_not_pushed_goes_on(self):
+        path, branch = self.run_on("login")
+        self.repo.git("fetch", "-q", "origin")
+        self.repo.git("commit", "-q", "--allow-empty", "-m", "chore: base moved")
+        self.repo.git("push", "-q", "origin", "main")
+        self.repo.git("rebase", "-q", "main", cwd=path)
+        head = self.repo.git("rev-parse", "HEAD", cwd=path)
+        self.start("login")
+        self.assertEqual(self.repo.git("rev-parse", "HEAD", cwd=path), head)
+        self.mate(branch)
+        self.assertIn("feat: mate.txt", self.refused("task.py", "start", "login"))
+
+
 class FolderTest(LifeTestCase):
     def test_the_folder_of_another_clone_is_not_taken(self):
         path, _ = self.new()
