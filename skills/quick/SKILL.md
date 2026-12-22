@@ -20,7 +20,8 @@ architect decide when a question of theirs comes up.
 - `sh {scripts}/run task.py start <slug>` (add `--base <branch>` only when the request names
   one). Work only in the printed path from now on.
 - `cd <path>` as a command of its own, then
-  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --request "<the request, verbatim>" --branch <branch> --base <base>`
+  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: the request, verbatim)`,
+  the text form of the rules
 
 ## 2. Understand
 
@@ -75,7 +76,7 @@ the commit SHA in the URL. Say what could not be captured and why.
 - `git push -q -u origin HEAD:<branch>`
 - Write the body from `{refs}/templates/pr-body.md` (quick: no Plan, no Bug sections) to a file
   in the run folder's `tmp/` with the file tool, then
-  `gh pr create --draft --base <base> --head <branch> --title "<title><pr.title_suffix>" --body-file <file>`
+  `gh pr create --draft --base <base> --head <branch> --title '<title><pr.title_suffix>' --body-file <file>`
 - `sh {scripts}/run tickets.py stage pr --pr <number> --next "Run CI on the final head of #<number>"`
   (local, not committed)
 

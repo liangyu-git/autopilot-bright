@@ -38,7 +38,7 @@ the branch exists).
 
 With two or more bugs to work on, name them first, so the user sees the whole way above their
 status line (ids as in `fix-<id>`, the id as the tracker writes it; the scripts make one spelling of it; a short name of a few words in the user's language):
-`sh {scripts}/run tickets.py route --language <the user's> --stop "fix-<id>=<short name>" --stop ...`
+`sh {scripts}/run tickets.py route --language <the user's> --stdin (stop: fix-<id>=<short name>, one line per bug)`
 
 Group bugs by the area of code they are in. One area, or one bug: do the fixes yourself, with
 subagents only for the reviews. Different areas run in parallel, one subagent per
@@ -51,7 +51,7 @@ the profile values it needs, and its bugs.
 ## 3. Fix one bug
 
 1. `sh {scripts}/run task.py start fix-<id> --kind fix --id <id>`; work in the printed path.
-   `cd <path>` as a command of its own, then `sh {scripts}/run tickets.py new --slug fix-<id> --mode fix --language <the language the user writes in> --request "<bug title and link>" --branch <branch> --base <base>`
+   `cd <path>` as a command of its own, then `sh {scripts}/run tickets.py new --slug fix-<id> --mode fix --language <the language the user writes in> --branch <branch> --base <base> --stdin (request: bug title and link)`
 2. **Reproduce** (QA): write a test that fails because of the bug, in the style of the
    neighbouring tests. When no test can reach it (pure layout, an external service), write the
    exact reproduction steps and the check that shows it, and say so in the PR. Cannot reproduce:
@@ -60,7 +60,7 @@ the profile values it needs, and its bugs.
    `task.py finish fix-<id> --force --delete-branch` (nothing is pushed), and list it in the report.
 3. **Root cause** (QA): the symptom is not the cause. Read the code path; use `git log -S` /
    `git blame` to find when it broke. Write the cause, with the file and line, into the run
-   folder's `bug.md`; commit it; `tickets.py stage fix --next "Fix <the cause> in <file>"`.
+   folder's `bug.md`; commit it; `tickets.py stage fix --stdin (next: Fix <the cause> in <file>)`.
 4. **Decide** only when the fix needs a choice: the owner decides (team.md) and logs it. Copy the
    spec already words is used as worded.
 5. **Fix** (dev): at the root cause; shared code may change when that is where the cause is
@@ -73,7 +73,7 @@ the profile values it needs, and its bugs.
    repository, the body says `Fixes #<n>` (it closes when someone merges). Title: the bug in a
    few words, in the profile's PR language, with the suffix, e.g.
    `Fix checkout total when a coupon is removed (autopilot)`.
-   `gh pr create --draft --base <base> --head <branch> --title "..." --body-file <file>`
+   `gh pr create --draft --base <base> --head <branch> --title '...' --body-file <file>`
 8. **CI** as `quick` step 9, then `gh pr ready <n>`, `tickets.py stage done`, `cd <checkout>` (rules §7), `task.py finish fix-<id>`.
 
 ## 4. Address a review on a fix pull request

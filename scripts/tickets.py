@@ -12,6 +12,15 @@
     sh run tickets.py route --stop "fix-12=Total is wrong" ... [--language L]   the bugs ahead
     sh run tickets.py land                    the whole route is dealt with
 
+Text goes in on stdin, where the shell leaves `, $ and quotes alone: --stdin, then one `key: value`
+per text option of that command. A value runs on until the next key.
+
+    sh run tickets.py decide --by pm --review --stdin <<'END_OF_TEXT'
+    text: Show `$0` as "free"
+    why: ...
+    instead: ...
+    END_OF_TEXT
+
 Files live in <output_dir>/runs/<slug>/ of the current checkout (the task worktree), so they
 travel with the pull request: run.json, decisions.md, prd.md, epics/, stories/.
 --run may be left out: the run made on the current branch is meant.
@@ -197,7 +206,7 @@ def cmd_stage(a):
         raise SystemExit("stage must be one of " + ", ".join(STAGES))
     state = load(path)
     if a.name not in ("done", "stopped") and not a.next:
-        raise SystemExit("say what comes next: --next \"<the next concrete step>\"")
+        raise SystemExit("say what comes next: --next, or a line `next: ...` with --stdin")
     state["stage"] = a.name
     state["next"] = a.next or ""
     state["history"].append({"at": now(), "stage": a.name, "note": a.note or ""})
@@ -209,8 +218,12 @@ def cmd_stage(a):
     print("%s -> %s" % (state["slug"], a.name))
 
 
+def one_line(text):
+    return " ".join((text or "").split())
+
+
 def cell(text):
-    return (text or "").replace("|", "\\|").replace("\n", " ")
+    return one_line(text).replace("|", "\\|")
 
 
 def cmd_decide(a):
@@ -229,6 +242,7 @@ def cmd_decide(a):
 
 def cmd_add(a):
     path = working_on(a.run)
+    a.title = one_line(a.title)
     existing = items(path)
     if a.kind == "epic":
         n = sum(1 for i in existing if i["kind"] == "epic") + 1
@@ -266,7 +280,7 @@ def cmd_mark(a):
     meta, body = front(f)
     meta["status"] = a.status
     if a.note:
-        body = body.rstrip("\n") + "\n\n- %s %s: %s\n" % (now()[:16], a.status, a.note)
+        body = body.rstrip("\n") + "\n\n- %s %s: %s\n" % (now()[:16], a.status, one_line(a.note))
     write_front(f, meta, body)
     show_flight(load(path), path)
     print("%s %s" % (a.id, a.status))
@@ -320,13 +334,37 @@ def cmd_land(a):
     print("landed")
 
 
+# The options of each command that carry text, and whether the command needs them.
+TEXTS = {"new": {"request": True}, "stage": {"next": False, "note": False},
+         "decide": {"text": True, "why": False, "instead": False}, "add": {"title": True},
+         "mark": {"note": False}, "route": {"stop": True}}
+
+
+def read_texts(a):
+    """The `key: value` lines of --stdin. A key counts once, so a request may contain `request:` itself."""
+    keys = list(TEXTS[a.cmd])
+    found, key = {}, None
+    for line in sys.stdin.buffer.read().decode("utf-8").rstrip("\n").split("\n"):
+        m = re.match(r"(%s):(?: |$)" % "|".join(keys), line)
+        if m and (m.group(1) == "stop" or m.group(1) not in found):
+            key = m.group(1)
+            found.setdefault(key, []).append([line[m.end():]])
+        elif key:
+            found[key][-1].append(line)
+        elif line.strip():
+            raise SystemExit("--stdin takes lines that start with one of: %s" % ", ".join(k + ":" for k in keys))
+    for key, values in found.items():
+        texts = ["\n".join(lines) for lines in values]
+        setattr(a, key, texts if key == "stop" else texts[0])
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("new")
     p.add_argument("--slug", required=True)
     p.add_argument("--mode", choices=("quick", "full", "fix"), required=True)
-    p.add_argument("--request", required=True)
+    p.add_argument("--request")
     p.add_argument("--branch", default="")
     p.add_argument("--base", default="")
     p.add_argument("--language", default="")
@@ -339,14 +377,14 @@ def main():
     p = sub.add_parser("decide")
     p.add_argument("--run")
     p.add_argument("--by", required=True)
-    p.add_argument("--text", required=True)
+    p.add_argument("--text")
     p.add_argument("--why", default="")
     p.add_argument("--instead", default="")
     p.add_argument("--review", action="store_true")
     p = sub.add_parser("add")
     p.add_argument("--run")
     p.add_argument("kind", choices=("epic", "story"))
-    p.add_argument("--title", required=True)
+    p.add_argument("--title")
     p.add_argument("--epic")
     p.add_argument("--depends")
     p = sub.add_parser("mark")
@@ -359,10 +397,17 @@ def main():
         p.add_argument("--run")
     sub.add_parser("runs")
     p = sub.add_parser("route")
-    p.add_argument("--stop", action="append", required=True)
+    p.add_argument("--stop", action="append")
     p.add_argument("--language", default="")
     sub.add_parser("land")
+    for name in TEXTS:
+        sub.choices[name].add_argument("--stdin", action="store_true", help="read the texts as key: value lines")
     a = ap.parse_args()
+    if getattr(a, "stdin", False):
+        read_texts(a)
+    missing = [key for key, needed in TEXTS.get(a.cmd, {}).items() if needed and not getattr(a, key)]
+    if missing:
+        raise SystemExit("%s needs %s (with --stdin: a line `%s: ...`)" % (a.cmd, missing[0], missing[0]))
     globals()["cmd_" + a.cmd](a)
 
 

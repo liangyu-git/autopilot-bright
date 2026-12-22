@@ -34,14 +34,15 @@ def forms(profile, root):
         ("fetch the base", "git fetch -q origin %s" % base),
         ("rebase onto the base", "git rebase -q origin/%s" % base),
         ("open a draft pull request",
-         "gh pr create --draft --base %s --head %s --title \"Example\" --body-file /tmp/autopilot-pr.md"
+         "gh pr create --draft --base %s --head %s --title 'Example' --body-file /tmp/autopilot-pr.md"
          % (base, branch)),
         ("read a pull request", "gh pr view 1 --json number,headRefOid,state,statusCheckRollup"),
         ("read review comments", "gh api repos/OWNER/REPO/pulls/1/comments --paginate"),
         ("read checks", "gh pr checks 1"),
         ("mark ready", "gh pr ready 1"),
         ("comment on a pull request", "gh pr comment 1 --body-file /tmp/autopilot-comment.md"),
-        ("record a decision", "sh %s/run tickets.py decide --run example --by pm --text \"x\"" % plugin),
+        ("record a decision", "sh %s/run tickets.py decide --run example --by pm --stdin <<'END_OF_TEXT'\ntext: Example\nEND_OF_TEXT"
+         % plugin),
         ("finish the task", "sh %s/run task.py finish example" % plugin),
     ]
     for group in profile.get("verify") or []:
