@@ -18,3 +18,15 @@ jobs:
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: pip install -q uv
       - run: python -m unittest discover -s tests -v
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Pinned: the strip draws through Claude Code's plugin modules, and this is the version it was
+      # seen working on. Neither command signs in or calls a model.
+      - run: npm install -g @anthropic-ai/claude-code@2.1.354
+      - run: claude plugin validate .
+      - run: claude plugin test .
