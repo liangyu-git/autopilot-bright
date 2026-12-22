@@ -3,6 +3,7 @@
 Standard library only, Python 3.8+, so the plugin runs wherever Claude Code runs.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -143,11 +144,15 @@ def save_profile(profile, scope, start=None):
 
 
 def slug(text):
-    """One spelling for a run's name, whatever a bug tracker calls the bug: EBUG-12 is ebug-12."""
-    out = re.sub(r"[^a-z0-9._-]+", "-", text.lower()).strip("-._")
-    out = re.sub(r"-{2,}", "-", out)
+    """One spelling for a run's name, whatever a bug tracker calls the bug: EBUG-12 is ebug-12. Letters
+    it cannot keep leave a short hash, or two bugs named in Chinese would be one."""
+    text = unicodedata.normalize("NFC", text.strip().lower())
+    out = re.sub(r"[^a-z0-9._-]+", "-", text)
+    if any(c.isalnum() and ord(c) > 127 for c in text):
+        out += "-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:6]
+    out = re.sub(r"-{2,}", "-", out).strip("-._")
     if not out:
-        raise SystemExit("not a slug, it needs Latin letters or digits: " + text)
+        raise SystemExit("not a slug, it needs letters or digits: " + text)
     return out
 
 

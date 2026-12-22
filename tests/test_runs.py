@@ -2,6 +2,8 @@
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -151,7 +153,28 @@ class SlugTest(RunTestCase):
             self.assertFalse(path.exists())
 
     def test_a_slug_of_nothing_is_refused(self):
-        self.assertIn("slug", self.refused("task.py", "start", "登入"))
+        self.assertIn("slug", self.refused("task.py", "start", "…"))
+
+    def test_names_that_lose_letters_stay_apart(self):
+        names = ["fix-登入", "fix-登出", "登入-1", "fix-1", "fix", "登入", "café", "cafe"]
+        paths = [self.repo.script("task.py", "path", name).stdout.strip() for name in names]
+        self.assertEqual(len(set(paths)), len(names), paths)
+        self.assertEqual(self.repo.script("task.py", "path", Path(paths[0]).name).stdout.strip(), paths[0])
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        self.t("route", "--stop", "fix-登入=In", "--stop", "fix-登出=Out")
+        for name, folder in list(zip(names, paths))[:2]:
+            started = self.start(name, "--kind", "fix", "--id", name[4:])
+            self.assertEqual((started["path"], started["branch"]), (folder, "dev/ana/autopilot-" + name))
+            run = self.t("new", "--slug", name, "--mode", "fix", "--request", "x", cwd=Path(folder))
+            self.assertEqual(Path(run).name, Path(folder).name)
+        view = json.loads((self.repo.root / ".git/autopilot/flights/s-1.json").read_text())["view"]
+        self.assertEqual(len(view["stops"]), 2)
+
+    def test_a_folder_of_another_task_is_not_resumed(self):
+        self.start("fix-EBUG 1", "--kind", "fix", "--id", "EBUG 1")
+        said = self.refused("task.py", "start", "fix-ebug-1", "--kind", "fix", "--id", "EBUG-2")
+        self.assertIn("--branch dev/ana/autopilot-fix-EBUG-1", said)
+        self.assertTrue(self.start("fix-ebug-1", "--branch", "dev/ana/autopilot-fix-EBUG-1")["resumed"])
 
 
 class MergedTest(RunTestCase):
