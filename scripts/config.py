@@ -23,20 +23,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import TEAM, common_dir, emit, icon_ok, load_profile, main_root, save_profile  # noqa: E402
+from scan import is_check  # noqa: E402
 
 STYLES = ("bracket-sections", "conventional", "ticket-prefix", "gitmoji", "plain")
 MERGE_POLICIES = ("ask", "after-ci")
 # What the roles were called up to 0.3.2, saved in every profile although nobody chose it.
 OLD_NAMES = {"captain": "Bright", "pm": "Nora", "advisor": "Hugo", "po": "Iris", "ux": "Mia",
              "architect": "Vivianne", "dev": "Jack", "reviewer": "Charlie", "qa": "Sam"}
-
-
-INSTALLING = re.compile(r"\b(pip3?|npm|pnpm|yarn|bun|uv|poetry|gem|bundle|composer|apt|apt-get|brew)\s+"
-                        r"(?:-\S+\s+)*(install|ci|add|sync|require|update)(?=\s|$)")
-
-
-def only_installs(step):
-    return all(INSTALLING.search(part) for part in re.split(r";|&&|\|\|", step) if part.strip())
 
 
 def plain_form(run):
@@ -83,10 +76,11 @@ def defaults(scan):
         cmds = group["commands"]
         # One entry point per folder when the project has one; else lint, types, tests.
         entry = next((key for key in ("verify", "check", "ci") if key in cmds), None)
-        keys = [k for kind in ("lint", "typecheck", "type-check", "test") for k in cmds if k.split(" ")[0] == kind]
+        keys = [k for kind in ("verify", "check", "lint", "typecheck", "type-check", "test")
+                for k in cmds if k.split(" ")[0] == kind]
         if entry:
             # A script of package.json speaks for its own language; a Makefile for the whole folder.
-            others = [] if cmds[entry].startswith("make ") else [k for k in keys if " " in k]
+            others = [] if cmds[entry].startswith("make ") else [k for k in keys if " " in k and not k.endswith(" script")]
             keys = [entry] + others
         verify += [{"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]} for key in keys]
     hints = scan.get("rule_hints") or {}
@@ -98,9 +92,7 @@ def defaults(scan):
     for entry in scan.get("ci_steps") or []:
         step, cwd = entry["run"], entry["cwd"]
         plain = (cwd, plain_form(step))
-        if (re.search(r"\b((py|unit)?tests?|check|verify|lint|audit|rspec|phpunit)\b", step)
-                and not only_installs(step)
-                and not re.match(r"^[\"']?(\./)?(dist|build|out)/", step) and plain not in known):
+        if is_check(step) and plain not in known:
             from_ci.append({"name": "ci: " + step[:60], "cwd": cwd, "run": step})
             known.add(plain)
     if documented:

@@ -1,5 +1,6 @@
 """What the scan finds in a repository, and the profile it recommends from it."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -143,6 +144,35 @@ class TrailerTest(unittest.TestCase):
         self.assertEqual(self.attribution(10, "\n\nCo-Authored-By: Claude <noreply@anthropic.com>"), ("used", "allowed"))
 
 
+class CiStepsTest(unittest.TestCase):
+    def steps(self, *runs):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".github/workflows/ci.yml"
+            path.parent.mkdir(parents=True)
+            path.write_text("on: pull_request\njobs:\n  t:\n    steps:\n" + "".join(
+                "      - run: |\n%s" % "".join("          %s\n" % line for line in run.split("\n")) for run in runs))
+            found = scan.ci_run_steps(Path(tmp))
+            return [(v["cwd"], v["run"]) for v in config.defaults({"ci_steps": found})["verify"]]
+
+    def test_a_change_of_folder_holds_for_the_rest_of_the_step(self):
+        self.assertEqual(self.steps("cd api\npython -m pytest\ncd ./unit\npytest -x", "cd web && npm test", "npm run lint"),
+                         [("api", "python -m pytest"), ("api/unit", "pytest -x"), ("web", "npm test"), (".", "npm run lint")])
+
+    def test_a_folder_nobody_can_know_ends_the_step(self):
+        for line in ("cd $APP", 'cd "$(mktemp -d)"', "cd -", "cd /tmp/x", "cd ../other", "pushd api"):
+            self.assertEqual(self.steps("npm run lint\n%s\nnpm test" % line), [(".", "npm run lint")], line)
+        self.assertEqual(self.steps("(cd api && pytest)\nnpm test"), [(".", "npm test")])
+
+    def test_what_the_machine_needs_does_not_push_the_tests_out(self):
+        self.assertEqual(self.steps(*["apt-get install p%d" % n for n in range(12)], "make test"), [(".", "make test")])
+
+    def test_the_names_of_test_tools_are_known(self):
+        tools = ("npx jest", "npx vitest run", "tox", "nox -s unit", "eslint .", "npx tsc --noEmit", "mypy src",
+                 "npx playwright test", "npx cypress run")
+        self.assertEqual([run for _, run in self.steps(*tools)], list(tools))
+        self.assertEqual(self.steps("npx playwright install", "npm run build", "pip install tox"), [])
+
+
 class ToolchainTest(unittest.TestCase):
     def found(self, files):
         with tempfile.TemporaryDirectory() as tmp:
@@ -251,7 +281,7 @@ class ToolchainTest(unittest.TestCase):
         self.assertEqual(self.checks({"composer.json": "{}"}), [])
 
     def test_a_check_script_of_one_language_leaves_the_other_its_suite(self):
-        files = {"package.json": '{"scripts": {"check": "tsc", "test": "vitest"}}', "composer.json": '{"scripts": {"test": "pest"}}'}
+        files = {"package.json": '{"scripts": {"check": "tsc && vitest", "test": "vitest"}}', "composer.json": '{"scripts": {"test": "pest"}}'}
         self.assertEqual(self.checks(files), [(".", "npm run check"), (".", "composer test")])
         self.assertEqual(self.checks(dict(files, Makefile="check:\n\ttrue\n")), [(".", "npm run check"), (".", "composer test")])
         self.assertEqual(self.checks({"Makefile": "check:\n\ttrue\n", "composer.json": '{"scripts": {"test": "pest"}}'}),
@@ -266,6 +296,51 @@ class ToolchainTest(unittest.TestCase):
             self.assertEqual(self.checks({"services/api/" + k: v for k, v in files.items()}), [("services/api", run)])
         self.assertEqual(self.checks({"android/build.gradle": "", "android/app/build.gradle": "", "android/app/src/test/a": ""}),
                          [("android", "gradle test")], "a module is tested from the top of its build")
+
+    def npm(self, **scripts):
+        return [run for _, run in self.checks({"package.json": json.dumps({"scripts": {
+            name.replace("_", ":") if name != "type_check" else "type-check": text for name, text in scripts.items()}})})]
+
+    def test_what_npm_init_writes_is_no_test(self):
+        self.assertEqual(self.npm(test='echo "Error: no test specified" && exit 1', lint="eslint ."), ["npm run lint"])
+
+    def test_a_check_script_stands_for_the_tests_only_when_it_runs_them(self):
+        self.assertEqual(self.npm(check="svelte-kit sync && svelte-check", lint="eslint .", test="vitest run"),
+                         ["npm run check", "npm run lint", "npm run test"])
+        for text in ("npm run lint && npm test", "vitest run", "run-s lint test:unit", "tsc && jest", "playwright test"):
+            self.assertEqual(self.npm(check=text, lint="eslint .", test="vitest run"), ["npm run check"], text)
+        self.assertEqual(self.npm(check="biome check --latest", test="vitest run"), ["npm run check", "npm run test"])
+
+    def test_unit_tests_count_when_there_is_no_test_script(self):
+        self.assertEqual(self.npm(test_unit="vitest", type_check="vue-tsc"), ["npm run type-check", "npm run test:unit"])
+        self.assertEqual(self.npm(test_unit="vitest", test="npm run test:unit"), ["npm run test"])
+
+    def test_a_file_that_holds_something_else_is_no_project(self):
+        for name in ("package.json", "composer.json"):
+            for text in ("[]", '{"scripts": ["a"]}', '{"scripts": {"test": ["a", "b"]}}', "null"):
+                self.assertIsInstance(self.checks({name: text}), list)
+
+    def test_a_cargo_workspace_is_one_project(self):
+        package = '[package]\nname = "x"\n'
+        self.assertEqual(self.checks({"Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n', "crates/a/Cargo.toml": package,
+                                      "crates/b/Cargo.toml": package}),
+                         [(".", "cargo clippy --workspace -- -D warnings"), (".", "cargo test --workspace")])
+        self.assertEqual(self.checks({"a/Cargo.toml": package}), [("a", "cargo clippy -- -D warnings"), ("a", "cargo test")])
+
+    def test_only_what_git_tracks_is_the_project(self):
+        test = '{"scripts": {"test": "node t"}}'
+        repo = Repo(CONVENTIONAL, {".gitignore": "scratch/\n", "package.json": test, "web/package.json": test})
+        try:
+            for name in ("scratch/clone", "mine"):
+                (repo.root / name).mkdir(parents=True)
+                (repo.root / name / "package.json").write_text(test)
+                (repo.root / name / "CLAUDE.md").write_text("Run `x` before submitting a change.")
+                (repo.root / name / "A.Tests.csproj").write_text("")
+            found = repo.scan()
+            self.assertEqual([c["folder"] for c in found["commands"]], [".", "web"])
+            self.assertEqual(found["rules_files"], [])
+        finally:
+            repo.close()
 
     def test_two_languages_in_one_folder_keep_both_suites(self):
         profile = self.found({"composer.json": '{"scripts": {"test": "phpunit"}}', "package.json": '{"scripts": {"test": "vitest"}}',
