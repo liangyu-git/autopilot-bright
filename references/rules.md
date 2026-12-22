@@ -90,10 +90,14 @@ Every document and record lives in files, so the conversation never has to carry
   report is there. Meanwhile do not poll it, guess its result, do its work or change its files; the
   plugin lets the session rest while it works. A step that says "in a subagent" is over only when
   its report is in. A subagent that ended without a usable report: start it once more, then do the step yourself.
-- **Inside a subagent** all this is different: the end of its turn is its report, and what it left in
+- **Where a subagent works.** Its commands all start in the folder the conversation stood in when it was started; a
+  `cd` of its own does not last to the next command. So stand in the task worktree (`cd` as a command of its own)
+  before you start it, and tell it to check with `git rev-parse --show-toplevel` first: when that is not the
+  task worktree, it changes nothing and reports it.
+- **Inside a subagent** waiting is different too: the end of its turn is its report, and what it left in
   the background may die with it. It runs commands in the foreground, starts a reviewer with
   `run_in_background` false, and never waits for CI: it reports, and the conductor waits.
-- Enter the task worktree with `cd <task worktree>` as a command of its own; the shell stays there.
+- The conductor enters the task worktree with `cd <task worktree>` as a command of its own; the shell stays there.
   When a result says the shell was reset, or after a subagent, `cd` again the same way before the
   next command. Never `cd ... && git ...`: Claude Code asks a person about that form.
 - **The commit CI tests is the last commit.** Before the push that CI will test, commit everything:

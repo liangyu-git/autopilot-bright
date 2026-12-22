@@ -40,20 +40,28 @@ With two or more bugs to work on, name them first, so the user sees the whole wa
 status line (ids as in `fix-<id>`, the id as the tracker writes it; the scripts make one spelling of it; a short name of a few words in the user's language):
 `sh {scripts}/run tickets.py route --language <the user's> --stdin (stop: fix-<id>=<short name>, one line per bug)`
 
-Group bugs by the area of code they are in. One area, or one bug: do the fixes yourself, with
-subagents only for the reviews. Different areas run in parallel, one subagent per
-area (step 5 starts when every report is in; rules §2), at most three at a time so verification does not
-starve the machine; bugs in one area run one after another in that area's subagent, each in its
-own worktree. Never let two subagents use one worktree. Give each subagent this file's steps 3
-and 4, the absolute paths of `{refs}/rules.md`, `{refs}/review.md` and `{refs}/unattended.md`,
-the profile values it needs, and its bugs. An area subagent goes as far as step 3.7 (from step 4: the
-comment on the pull request) and reports the pull requests; it never waits for CI (rules §2, "Inside
-a subagent"). Step 3.8 is yours, for each pull request as soon as the report is in.
+**One bug**: fix it yourself, with a subagent only for the review. **More**: one subagent per bug, and you are the
+conductor. Group the bugs by the area of code they are in: bugs of one area are fixed one after another (the next
+subagent starts when the report of the last is in), different areas side by side, at most three subagents at a time so
+verification does not starve the machine.
+
+A subagent's commands all start in the folder this conversation stands in when it is started, and a `cd` of its
+own does not last to its next command. So you prepare each bug and start its subagent from there:
+
+1. step 3.1, by you: `task.py start`, `cd <path>` as a command of its own, `tickets.py new`;
+2. start the subagent while you stand in that folder; then the next bug that may start now, the same way.
+
+Give it: this file's steps 3.2 to 3.7 (or 4.2 and 4.3), the absolute paths of its worktree, its run folder, `{refs}/rules.md`,
+`{refs}/review.md` and `{refs}/unattended.md`, its branch and base, the profile values it needs, its bug, and this: "Your first
+command is `git rev-parse --show-toplevel`. When it does not print <worktree>, change nothing and report that. Never `cd`." It
+goes as far as the pull request and reports it; it never waits for CI (rules §2, "Inside a subagent"). Step 3.8 is yours, for
+each pull request as soon as its report is in; step 5 starts when every report is.
 
 ## 3. Fix one bug
 
-1. `sh {scripts}/run task.py start fix-<id> --kind fix --id <id> --language <the language the user writes in>`; work in the printed path.
-   `cd <path>` as a command of its own, then `sh {scripts}/run tickets.py new --slug fix-<id> --mode fix --language <the language the user writes in> --branch <branch> --base <base> --stdin (request: bug title and link)`
+1. `sh {scripts}/run task.py start fix-<id> --kind fix --id <id> --language <the language the user writes in>`; work in the printed path:
+   `cd <path>` as a command of its own. When the answer names a `run`, that run is there already: `tickets.py show`, and go on
+   from its stage and next step. Otherwise `sh {scripts}/run tickets.py new --slug fix-<id> --mode fix --language <the language the user writes in> --branch <branch> --base <base> --stdin (request: bug title and link)`
 2. **Reproduce** (QA): write a test that fails because of the bug, in the style of the
    neighbouring tests. When no test can reach it (pure layout, an external service), write the
    exact reproduction steps and the check that shows it, and say so in the PR. Cannot reproduce:
@@ -70,22 +78,26 @@ a subagent"). Step 3.8 is yours, for each pull request as soon as the report is 
    entries for the touched folders; commit in the profile's format (the conventional style uses
    `fix(<scope>): ...`); push `git push -q -u origin HEAD:<branch>`.
 6. **Review**: `tickets.py stage review --next "Open the pull request"`, then `{refs}/review.md` on the branch. Fix what is real, verify again, push.
-7. **Pull request**: body from `{refs}/templates/pr-body.md` with the **Bug** and **Root cause**
+7. **Pull request**: `tickets.py stage pr --next "Open the pull request, then CI"`, commit the run folder, push: the last
+   commit (rules §2). Then the body from `{refs}/templates/pr-body.md` with the **Bug** and **Root cause**
    sections and before/after screenshots for visible bugs. When the bug is an issue of this
    repository, the body says `Fixes #<n>` (it closes when someone merges). Title: the bug in a
    few words, in the profile's PR language, with the suffix, e.g.
    `Fix checkout total when a coupon is removed (autopilot)`.
-   `gh pr create --draft --base <base> --head <branch> --title '...' --body-file <file>`
+   `gh pr create --draft --base <base> --head <branch> --title '...' --body-file <file>`,
+   then `tickets.py stage pr --pr <n> --next "Run CI on the final head of #<n>"` (local, not committed).
 8. **CI**, by the conductor: `cd <path>`, then as `quick` step 9 (several pull requests: start one wait for each,
    then end the turn); then `cd <checkout>` (rules §7), `task.py finish fix-<id>`.
+   A subagent that could not reproduce its bug cannot leave its folder: it stops at `stage stopped`, and you finish it as in 3.2.
 
 ## 4. Address a review on a fix pull request
 
-1. `task.py start fix-<id> --kind fix --id <id> --language <theirs>` reopens the branch; rebase on the base when it
-   moved.
+1. `task.py start fix-<id> --kind fix --id <id> --language <theirs>` reopens the branch with its run, now at stage
+   `change` (no `tickets.py new`); `cd <path>` as a command of its own; rebase on the base when it moved.
 2. Read every review and comment: `gh pr view <n> --json reviews,comments` and
    `gh pr diff <n>`. Each point: fix it, or answer why not (the owner decides, logged).
-3. Verify, review the new commits, push, then one `gh pr comment <n> --body-file <file>` listing
+3. Verify, review the new commits, `tickets.py stage pr --pr <n> --next "Answer the review of #<n>, then CI"`, commit the run
+   folder, push, then one `gh pr comment <n> --body-file <file>` listing
    each point and what was done. Never resolve or dismiss a review yourself. CI again (step 3.8).
 
 ## 5. Report

@@ -6,7 +6,8 @@
     sh run tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
     sh run tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
     sh run tickets.py mark [--run S] ID draft|ready|in-progress|review|done|blocked|skipped [--note N]
-    sh run tickets.py next [--run S]          the first ready story whose dependencies are done
+    sh run tickets.py next [--run S]          the first ready story whose dependencies are done;
+                                               or "none", and what the rest waits for
     sh run tickets.py show [--run S]          state, stories and counts, as JSON
     sh run tickets.py runs                    every run in this checkout
     sh run tickets.py route --stop "fix-12=Total is wrong" ... [--language L]   the bugs ahead
@@ -298,11 +299,15 @@ def cmd_add(a):
     else:
         if not a.epic:
             raise SystemExit("a story needs --epic")
+        depends = ids(a.depends)
+        unknown = [d for d in depends if d not in [i["id"] for i in existing if i["kind"] == "story"]]
+        if unknown:
+            raise SystemExit("--depends takes stories that are there, such as E01-S01; not %s" % ", ".join(unknown))
         n = sum(1 for i in existing if i["kind"] == "story" and i.get("epic") == a.epic) + 1
         ident = "%s-S%02d" % (a.epic, n)
         f = path / "stories" / ("%s-%s.md" % (ident, slugify(a.title)))
         meta = {"id": ident, "title": a.title, "status": "draft", "epic": a.epic,
-                "depends": a.depends or ""}
+                "depends": ",".join(depends)}
         body = ("\n# %s %s\n\n## Story\n\n## Acceptance criteria\n\n## Follows\n\n"
                 "<!-- the existing code this builds on, by path -->\n\n## Plan\n\n## Verification\n" % (ident, a.title))
     write_front(f, meta, body)
@@ -331,16 +336,23 @@ def cmd_mark(a):
     print("%s %s" % (a.id, a.status))
 
 
+def ids(text):
+    return [i.strip() for i in (text or "").split(",") if i.strip()]
+
+
 def cmd_next(a):
     path = run_dir(a.run)
     stories = [i for i in items(path) if i["kind"] == "story"]
     done = {s["id"] for s in stories if s["status"] in ("done", "skipped")}
+    waiting = []
     for s in stories:
-        deps = [d for d in s.get("depends", "").split(",") if d.strip()]
-        if s["status"] == "ready" and all(d.strip() in done for d in deps):
+        missing = [d for d in ids(s.get("depends")) if d not in done]
+        if s["status"] == "ready" and not missing:
             print(s["id"], s["file"])
             return
-    print("none")
+        if s["status"] in ("draft", "ready") and missing:
+            waiting.append("%s waits for %s" % (s["id"], ", ".join(missing)))
+    print("\n".join(["none"] + waiting))
 
 
 def cmd_show(a):
