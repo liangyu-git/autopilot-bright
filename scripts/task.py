@@ -2,6 +2,7 @@
 
     sh run task.py start <slug> [--kind feat|fix] [--id N] [--base B] [--branch NAME]
                                 [--language zh-Hant]  the language the user writes in
+    sh run task.py rebase                       in the task's folder: onto the newest base of its run
     sh run task.py finish <slug> [--force] [--delete-branch]
     sh run task.py list
     sh run task.py path <slug>
@@ -11,7 +12,8 @@ already exists, to resume; a merged one is refused and a free name given), copie
 untracked files (worktree_copy, e.g. .env) and runs its worktree_setup commands there. It prints
 JSON with the path, the branch and the user's own checkout. finish is called from that checkout: it
 never removes the folder the shell stands in, and refuses a worktree with uncommitted or unpushed
-work unless --force. A folder that is not a worktree of this clone is never touched.
+work unless --force. rebase stops at a conflict and leaves it to be solved; the same command goes on
+after that. A folder that is not a worktree of this clone is never touched.
 """
 
 import argparse
@@ -24,7 +26,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import common_dir, current_branch, emit, git, load_profile, main_root, read_json, slug  # noqa: E402
+from common import (common_dir, current_branch, emit, git, load_profile, main_root, read_json, repo_root,  # noqa: E402
+                    run_of_branch, slug)
 from config import exclude_runs  # noqa: E402
 from flight import locked  # noqa: E402
 from scan import gh_json  # noqa: E402
@@ -318,6 +321,35 @@ def changed_files(path):
         "-c", "core.quotePath=false", "status", "--porcelain", "-uall", cwd=path).splitlines()]
 
 
+def cmd_rebase(a, profile, root):
+    path = repo_root()
+    if worktree_dir(profile, root).resolve() not in path.resolve().parents:
+        raise SystemExit("%s is no task's folder, and autopilot moves no other branch. First, as a command of its own: "
+                         "cd into the folder task.py start printed" % path)
+
+    def is_open():
+        return any((path / git("rev-parse", "--git-path", name, cwd=path)).exists() for name in ("rebase-merge", "rebase-apply"))
+    run = run_of_branch((path / records_path(profile, "x")).parent, current_branch(path))
+    base = (read_json(run / "run.json") or {}).get("base") if run else None
+    base = base or profile.get("base_branch") or "main"
+    if is_open():
+        step = ["--continue"]
+    else:
+        fetch(root, "+refs/heads/%s:refs/remotes/origin/%s" % (base, base))
+        step = ["-q", "origin/" + base]
+    p = subprocess.run(["git", "-c", "core.editor=true", "rebase", *step], cwd=str(path), stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, universal_newlines=True)
+    if not p.returncode:
+        print("%s is on the newest origin/%s; the next push needs --force-with-lease" % (current_branch(path), base))
+        return
+    if not is_open():
+        raise SystemExit("nothing was moved. When files are not committed, commit them first, then again.\n" + p.stdout.strip())
+    files = git("diff", "--name-only", "--diff-filter=U", cwd=path).splitlines()
+    raise SystemExit("the rebase onto origin/%s stopped%s. Solve it there, `git add` the files, then `task.py rebase` again "
+                     "goes on; `git rebase --abort` puts everything back.\n%s"
+                     % (base, " at a conflict in " + ", ".join(files) if files else "", p.stdout.strip()))
+
+
 def cmd_finish(a, profile, root):
     path = worktree_dir(profile, root) / a.slug
     if not path.exists():
@@ -403,6 +435,7 @@ def main():
     p.add_argument("--force", action="store_true")
     p.add_argument("--delete-branch", action="store_true")
     sub.add_parser("list")
+    sub.add_parser("rebase")
     p = sub.add_parser("path")
     p.add_argument("slug")
     a = ap.parse_args()

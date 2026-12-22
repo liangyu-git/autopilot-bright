@@ -35,7 +35,8 @@ def forms(profile, root):
         ("push the task branch", "git push -q -u origin HEAD:%s" % branch),
         ("push after a rebase", "git push -q --force-with-lease origin HEAD:%s" % branch),
         ("fetch the base", "git fetch -q origin %s" % base),
-        ("rebase onto the base", "git rebase -q origin/%s" % base),
+        ("rebase onto the base", "sh %s/run task.py rebase" % plugin),
+        ("see whether two fixes merge together", "git merge-tree --write-tree origin/%s origin/%s-2" % (branch, branch)),
         ("open a draft pull request",
          "gh pr create --draft --base %s --head %s --title 'Example' --body-file /tmp/autopilot-pr.md"
          % (base, branch)),

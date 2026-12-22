@@ -407,6 +407,60 @@ class FinishTest(RunTestCase):
         self.assertFalse(path.exists())
 
 
+class RebaseTest(RunTestCase):
+    def base_moves(self, name, text, branch="main"):
+        """A commit on the base, pushed from another machine."""
+        there = Path(self.repo.tmp.name) / ("mate-" + name)
+        self.repo.git("clone", "-q", "-b", branch, str(self.repo.origin), str(there))
+        (there / name).write_text(text)
+        self.repo.git("add", "-A", cwd=there)
+        self.repo.git("commit", "-q", "-m", "feat: meanwhile", cwd=there)
+        self.repo.git("push", "-q", "origin", "HEAD:" + branch, cwd=there)
+
+    def rebase(self, path, check=True):
+        return self.repo.script("task.py", "rebase", cwd=path, check=check)
+
+    def test_a_task_moves_onto_the_base_its_run_has(self):
+        self.repo.git("push", "-q", "origin", "main:release")
+        started = self.start("login", "--base", "release")
+        path = Path(started["path"])
+        self.t("new", "--slug", "login", "--mode", "fix", "--request", "x", "--branch", started["branch"], "--base", "release", cwd=path)
+        self.grow(path, "a")
+        self.base_moves("main.txt", "x")
+        self.base_moves("release.txt", "x", "release")
+        self.assertIn("origin/release", self.rebase(path).stdout)
+        self.assertEqual(((path / "release.txt").exists(), (path / "main.txt").exists(), (path / "a").exists()), (True, False, True))
+
+    def test_a_conflict_is_told_and_goes_on_with_the_same_command(self):
+        path, branch = self.run_on("login")
+        self.base_moves("login.txt", "theirs")
+        out = self.rebase(path, check=False)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("login.txt", out.stderr)
+        self.assertIn("login.txt", self.repo.git("diff", "--name-only", "--diff-filter=U", cwd=path))
+        self.assertIn("login.txt", self.rebase(path, check=False).stderr, "still not solved")
+        (path / "login.txt").write_text("both")
+        self.repo.git("add", "login.txt", cwd=path)
+        self.repo.env["TERM"] = "dumb"
+        self.rebase(path)
+        self.assertEqual(self.repo.git("branch", "--show-current", cwd=path), branch)
+        self.assertEqual((path / "login.txt").read_text(), "both")
+        self.assertIn("feat: meanwhile", self.repo.git("log", "--format=%s", cwd=path))
+
+    def test_what_is_not_committed_is_in_the_way_and_stays(self):
+        path, _ = self.run_on("login")
+        self.base_moves("b.txt", "x")
+        (path / "login.txt").write_text("more")
+        out = self.rebase(path, check=False)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("commit", out.stderr)
+        self.assertEqual((path / "login.txt").read_text(), "more")
+
+    def test_the_users_own_checkout_is_left_alone(self):
+        self.start("login")
+        self.assertIn("task", self.rebase(self.repo.root, check=False).stderr)
+
+
 class NamesThatEndTheSameTest(RunTestCase):
     def test_a_branch_whose_name_only_ends_the_same_is_another_one(self):
         self.repo.setup_profile(branch_template="autopilot-{slug}")

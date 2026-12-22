@@ -18,6 +18,13 @@ class MatcherTest(unittest.TestCase):
         self.assertTrue(rehearse.matches_bash("(?<x>Bash"), "one Python cannot read is not ruled out")
 
 
+class FormsTest(unittest.TestCase):
+    def test_every_command_of_git_a_run_needs_is_rehearsed(self):
+        commands = " ; ".join(command for _, command in rehearse.forms({}, None))
+        for words in ("task.py rebase", "git merge-tree --write-tree "):
+            self.assertIn(words, commands)
+
+
 class IfTest(unittest.TestCase):
     def runs(self, rule, command):
         return rehearse.applies({"if": rule}, command)

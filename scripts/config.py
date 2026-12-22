@@ -316,7 +316,7 @@ def permission_rules(p, plugin_scripts):
     also match a call that writes."""
     allow = ["Bash(git %s:*)" % c for c in (
         "status", "diff", "log", "show", "fetch", "rev-parse", "branch --show-current",
-        "worktree list", "add", "commit", "ls-remote", "check-ref-format")]
+        "worktree list", "add", "commit", "ls-remote", "check-ref-format", "merge-tree --write-tree")]
     base = p.get("base_branch") or "main"
     # Not every rebase: --exec runs any command.
     allow += ["Bash(git rebase %s)" % form for form in ("-q origin/" + base, "origin/" + base, "--continue", "--abort")]
