@@ -1,5 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
+import { isRun } from './commands'
 import { announcement, strip, work } from './strip'
 import type { Flight } from './strip'
 
@@ -139,7 +140,7 @@ export const register: Register = on => {
         await load($)
         await fly($)
       }
-      const check = flight?.checks.find(one => e.command.includes(one))
+      const check = flight?.checks.find(one => isRun(e.command, one))
       // A bug's own test fails before the fix, and that is no turbulence.
       if (flight && check !== undefined && ran.deny === undefined && !BEFORE_THE_FIX.includes(flight.view.stage)) {
         isRough = ran.isError === true
