@@ -130,13 +130,20 @@ test('full-width marks take two cells', async () => {
 
 test('a check ran when it is a command, not when a text speaks of it', async () => {
   const check = 'npm test'
-  for (const command of ['npm test', 'npm test -- --run x | tail -40', 'cd api && npm test', 'cd api\nCI=1 npm test', '(cd api; npm test)', 'timeout 600 npm test']) {
+  for (const command of ['npm test', 'cd api && npm test', 'cd api\nCI=1 npm test', '(cd api; npm test)', 'timeout 600 npm test']) {
     if (!isRun(command, check)) throw new Error(command)
   }
   for (const command of [
     'npm test:e2e', 'echo "npm test"', "git commit -m 'fix: run npm test in CI'", 'grep -rn npm test',
     "sh x/run tickets.py decide --by dev --stdin <<'END_OF_TEXT'\ntext: Keep the\nnpm test\nEND_OF_TEXT",
   ]) if (isRun(command, check)) throw new Error(command)
+  // The shell reports the last command of a pipe or a list: it says nothing about the check.
+  for (const command of ['npm test | tail -40', 'npm test 2>&1 | tail -40', 'npm test || true', 'npm test; echo done', 'npm test\necho done', 'npm test &']) {
+    if (isRun(command, check)) throw new Error(command)
+  }
+  for (const command of ['npm test > tmp/verify.log 2>&1', 'npm test -- -t "a | b"', 'npm test && npm run lint', 'npm test\n']) {
+    if (!isRun(command, check)) throw new Error(command)
+  }
   expect(isRun("cat <<'EOF' > a\nnpm test\nEOF\nnpm test", check)).toBe(true)
 })
 
@@ -211,6 +218,8 @@ test('from the run to the landing, until the person who saw it writes', async ($
   await $.turn.complete({ reason: 'aborted', turnId: '1', answer: '' } as never)
   expect(await shows(/已暫停：輸入「繼續」/, { ...LINE, isWorking: false })).toBe(true)
   await $.turn.start({ text: '', turnId: '2' } as never)
+  await run('npm test | tail -40')
+  expect(await shows(/亂流/)).toBe(true)
   await run('npm test')
   expect(await shows(/亂流/)).toBe(false)
 
