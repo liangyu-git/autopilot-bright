@@ -122,11 +122,6 @@ One `--set key=<JSON>` for each value that differs from the defaults, none when 
 re-run use `--from profile`. (`--scope shared` when chosen; then tell the user to commit `.autopilot/profile.json`.) A
 refusal lists the problems: fix the draft and write again.
 
-When the user writes in a language other than English, Chinese, Japanese, Korean, Spanish, French
-or German: translate every phrase of `ENGLISH` in `${CLAUDE_PLUGIN_ROOT}/hooks/flight/words.ts`
-(short; keep the `{blanks}`) and save them with `--set 'flight.language="<tag>"' --set
-'flight.words={...}'`, so the flight strip speaks it.
-
 When the permissions option was chosen: `sh {scripts}/run config.py permissions --apply`.
 
 ## 5. Make the environment ready

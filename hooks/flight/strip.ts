@@ -67,8 +67,10 @@ const total = (pieces: readonly Piece[]): number => pieces.reduce((sum, one) => 
 export const cut = (text: string, room: number): string => {
   if (width(text) <= room) return text
   let kept = ''
+  let used = 0
   for (const char of text) {
-    if (width(kept + char) > room - 1) break
+    used += width(char)
+    if (used > room - 1) break
     kept += char
   }
 
@@ -279,8 +281,9 @@ export const announcement = (request: string, captain = 'Bright'): { label: stri
   return { label: fill(words.captain, { captain }), text: fill(words.welcome, { captain }) }
 }
 
+/** Characters that only Simplified Chinese has; scripts/flight.py has the same ones. */
+const SIMPLIFIED = /[这们个为会来时说对开关过还进远连录设计认语读请图让导笔记结显页项题类选择创单张链钮编辑变换统权络测试动问错误输点击发标签样应该无闭写词数库护户线级删评论调运务丢报给边处办间经济车东门书买卖长业产从传伤两严乐习乡义乌号员响团园围场块坚声壮备头夹夺奖妇妈孙学宝实审层岁岛师带帮废弃归当忆态总恋恶悬惯战执扩扫抢担拥拦拨损摆摄敌断旧术杀杂条栏树档梦检楼毁毕汇汉沟浏灵炉烧热爱状独环现电画监盘码砖积称稳竞简粮纠红约纪纯纳纸纹练组细织终绍绑绕绘绝继绩续维综绿缀缓缘缩缴罗罚职联脑节获营虑虚补装见观规视览觉订讨训议讯讲许证识诉诊译诚话诞询详诸谁谈谢谱贝负财责败货质购贯贴贵费资赏赖赛赞趋跃转轮软轻载较达迁违迟递逻遗邮郑释针钟钢钥钱铁铃银销锁键镜闪闲闻阅队阳阴阵阶际陆陈险随隐难雾静韩顶顺须顾预领频颜风飞饭饰馆驱验骤鱼鸟麦黄齐龙]/
+
+/** As far as the script of a text tells, and as far as the strip speaks it: anything else is English. */
 const languageOf = (text: string): string =>
-  /[\u3040-\u30ff]/.test(text) ? 'ja'
-  : /[\uac00-\ud7af]/.test(text) ? 'ko'
-  : /[\u4e00-\u9fff]/.test(text) ? (/[这们个为会来时说对开关过还进远连录设计认语读请图]/.test(text) ? 'zh-Hans' : 'zh-Hant')
-  : 'en'
+  /[\u3040-\u30ff\uac00-\ud7af]/.test(text) || !/[\u4e00-\u9fff]/.test(text) ? 'en' : SIMPLIFIED.test(text) ? 'zh-Hans' : 'zh-Hant'

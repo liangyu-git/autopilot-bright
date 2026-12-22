@@ -18,20 +18,26 @@ const flight = (view: Partial<Flight['view']> = {}, more: Partial<Flight> = {}):
 const at = (columns: number, more: Partial<Moment> = {}): Moment => ({ now: START + 60_000, tick: 0, columns, ...more })
 const words = (one: Flight, moment: Moment) => strip(one, moment).map(piece => piece.text).join('')
 
-for (const language of Object.keys(WORDS)) test(`the row is never wider than the window, whatever flies: ${language}`, async () => {
+/** One of each kind of flight, one test each: a test has five seconds, and a busy CI machine is slow. */
+const flown = (language: string): Record<string, Flight> => {
   const many = Array.from({ length: 14 }, (_, i): Stop => ({ name: `A long story title ${i} 很長的名字`, state: i < 5 ? 'done' : i === 5 ? 'skipped' : i === 6 ? 'now' : 'ahead' }))
-  const flights = [
-    flight({ waiting: 12 }, { language }), flight({ stops: many, waiting: 3 }, { language }), flight({ stops: [] }, { language }),
-    flight({ phase: 'hold', pr: 12 }, { language }), flight({ phase: 'landed', pr: 12345, waiting: 2 }, { language }),
-    flight({ phase: 'stopped', note: 'gh is not signed in and nobody is here to sign in\nagain' }, { language }),
-    flight({}, { language, event: { kind: 'skipped', name: '分享'.repeat(20), at: START + 59_000 } }),
-  ]
-  const moments: Partial<Moment>[] = [{}, { now: START + 10 }, { isRough: true }, { isPaused: true }, { isApplauded: true }]
-  for (const one of flights) for (let columns = 1; columns <= 210; columns += 4) for (const more of moments) for (let tick = 0; tick < 4; tick += 3) {
-    const used = width(words(one, at(columns, { ...more, tick })))
-    if (used > columns) throw new Error(`${one.language} ${one.view.phase}: ${used} cells in ${columns}`)
+
+  return {
+    waiting: flight({ waiting: 12 }, { language }), many: flight({ stops: many, waiting: 3 }, { language }), direct: flight({ stops: [] }, { language }),
+    holding: flight({ phase: 'hold', pr: 12 }, { language }), landed: flight({ phase: 'landed', pr: 12345, waiting: 2 }, { language }),
+    stopped: flight({ phase: 'stopped', note: 'gh is not signed in and nobody is here to sign in\nagain' }, { language }),
+    skipping: flight({}, { language, event: { kind: 'skipped', name: '分享'.repeat(20), at: START + 59_000 } }),
   }
-})
+}
+const moments: Partial<Moment>[] = [{}, { now: START + 10 }, { isRough: true }, { isPaused: true }, { isApplauded: true }]
+for (const language of Object.keys(WORDS)) for (const [kind, one] of Object.entries(flown(language))) {
+  test(`the row is never wider than the window: ${language}, ${kind}`, async () => {
+    for (let columns = 1; columns <= 210; columns += 4) for (const more of moments) for (let tick = 0; tick < 4; tick += 3) {
+      const used = width(words(one, at(columns, { ...more, tick })))
+      if (used > columns) throw new Error(`${used} cells in ${columns}`)
+    }
+  })
+}
 
 test('every language has every phrase, with the same blanks', async () => {
   const blanks = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join()
@@ -71,13 +77,13 @@ test('news stands on the route and does not move it', async () => {
 
 test('a skipped stop says so', async () => {
   const text = words(flight({ stops: [stops[0]!, { name: '分享', state: 'skipped' }, stops[1]!] }), at(170))
-  expect(text).toContain('✕ 分享(跳過)')
-  expect(text).toContain('1/3 站 · 跳過 1')
+  expect(text).toContain('✕ 分享（跳過）')
+  expect(text).toContain('1/3 站 · 跳過 1 站')
 })
 
 test('no stories is a direct flight, and too many share one line', async () => {
   const direct = words(flight({ stops: [] }), at(120))
-  expect(direct).not.toContain('寫程式中')
+  expect(direct).not.toContain('實作中')
   expect(direct).not.toContain('站')
   const crowd = Array.from({ length: 30 }, (_, i): Stop => ({ name: `s${i}`, state: i < 15 ? 'done' : 'ahead' }))
   const text = words(flight({ stops: crowd }), at(120))
@@ -94,7 +100,7 @@ test('narrower windows drop the names, then the route', async () => {
 })
 
 test('the working line names who does what, and only in flight', async () => {
-  expect(work(flight())).toBe('💻 Jack · 寫程式中 · 匯入')
+  expect(work(flight())).toBe('💻 Jack · 實作中 · 匯入')
   expect(work(flight({ phase: 'landed' }))).toBeUndefined()
 })
 
@@ -102,6 +108,23 @@ test('the captain speaks the language of the request', async () => {
   expect(announcement('/autopilot:quick 加上匯出').label).toBe('機長 Bright')
   expect(announcement('/autopilot:quick Add export', 'Ava').label).toBe('Captain Ava')
   expect(announcement('/autopilot:quick 这个按钮').text).toContain('请放心')
+  expect(announcement('/autopilot:full 让用户可以导出、导入和分享笔记').text).toContain('请放心')
+  expect(announcement('/autopilot:full 讓使用者可以匯出、匯入和分享筆記').text).toContain('請放心')
+})
+
+test('only reviewed languages are spoken, and English to everyone else', async () => {
+  expect(Object.keys(WORDS)).toEqual(['en', 'zh-Hant', 'zh-Hans'])
+  for (const language of ['ja', 'ko', 'es', 'fr', 'de', 'pt-BR', '']) expect(words(flight({}, { language }), at(170))).toContain('1/3 stops')
+  for (const request of ['メモを共有できるようにして', '메모를 공유할 수 있게 해 줘', 'compartir las notas']) {
+    expect(announcement(request).label).toBe('Captain Bright')
+  }
+  expect(words(flight({}, { language: 'zh-TW' }), at(170))).toContain('站')
+  expect(words(flight({ stops: [{ name: 'share', state: 'skipped' }] }, { language: 'en' }), at(170))).toContain('✕ share (skipped)')
+})
+
+test('full-width marks take two cells', async () => {
+  expect(width('（跳過）')).toBe(8)
+  expect(width('：，、。「」')).toBe(12)
 })
 
 const LINE = { text: 'mine 1\nmine 2', isManaged: false, isWorking: true, maxRows: 5, columns: 160 }
@@ -176,7 +199,7 @@ test('from the run to the landing, until the person who saw it writes', async ($
 
   held = JSON.stringify(flight({ phase: 'landed', stage: 'done', pr: 12 }))
   await run('sh x/run tickets.py stage done')
-  await clock.advance(600_000)
+  await clock.advance(60_000)
   expect(await shows(/PR #12 開好了/)).toBe(true)
   expect(await shows(/👏/)).toBe(false)
   await write('composer')
@@ -188,7 +211,7 @@ test('from the run to the landing, until the person who saw it writes', async ($
   expect(await shows(/已抵達/, { ...LINE, isWorking: false })).toBe(true)
   await clock.advance(2_000)
   expect(await shows(/👏/, REST)).toBe(true)
-  await clock.advance(3_600_000)
+  await clock.advance(60_000)
   expect(await shows(/👏/, REST)).toBe(false)
   await write('task-notification')
   expect(await shows(/PR #12/, REST)).toBe(true)

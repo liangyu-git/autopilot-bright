@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from common import TEAM, common_dir, load_profile, member
+from messages import plain
 
 KEEP_DAYS = 14
 ENDED = ("done", "stopped")
@@ -29,7 +30,12 @@ ROLES = {"setup": "captain", "triage": "qa", "prd": "pm", "design": "architect",
 # A full run records a stage when it is over: what is being done is the next one.
 DOING = {"full": {"setup": "prd", "prd": "design", "design": "plan", "plan": "build"}, "fix": {"setup": "triage"}}
 BEFORE_STORIES = ("setup", "prd", "design", "plan", "api-gate")
-SIMPLIFIED = set("这们个为会来时说对开关过还进远连录设计认语读请图")
+# Characters that only Simplified Chinese has: none is in Big5. hooks/flight/strip.ts has the same ones.
+SIMPLIFIED = set(
+    "这们个为会来时说对开关过还进远连录设计认语读请图让导笔记结显页项题类选择创单张链钮编辑变换统权络测试动问错误输点击发标签样应该无闭写词数库护户线级删评论调运务丢报给边处办间经济车东门书买卖长业产从传伤"
+    "两严乐习乡义乌号员响团园围场块坚声壮备头夹夺奖妇妈孙学宝实审层岁岛师带帮废弃归当忆态总恋恶悬惯战执扩扫抢担拥拦拨损摆摄敌断旧术杀杂条栏树档梦检楼毁毕汇汉沟浏灵炉烧热爱状独环现电画监盘码砖积称稳竞简粮纠"
+    "红约纪纯纳纸纹练组细织终绍绑绕绘绝继绩续维综绿缀缓缘缩缴罗罚职联脑节获营虑虚补装见观规视览觉订讨训议讯讲许证识诉诊译诚话诞询详诸谁谈谢谱贝负财责败货质购贯贴贵费资赏赖赛赞趋跃转轮软轻载较达迁违迟递逻遗"
+    "邮郑释针钟钢钥钱铁铃银销锁键镜闪闲闻阅队阳阴阵阶际陆陈险随隐难雾静韩顶顺须顾预领频颜风飞饭饰馆驱验骤鱼鸟麦黄齐龙")
 
 
 def language_of(text):
@@ -91,8 +97,10 @@ def fresh(profile, language):
     team = {role: member(profile, role) for role in TEAM}
     captain = dict(TEAM["captain"], **((profile.get("team") or {}).get("captain") or {}))
     ci = profile.get("ci") or {}
-    return {"version": 1, "started": now_ms(), "language": language or options.get("language") or "en",
-            "words": options.get("words") or {}, "still": options.get("motion") is False,
+    spoken = language or options.get("language") or "en"
+    own = (options.get("words") or {}) if plain(spoken) == plain(options.get("language")) else {}
+    return {"version": 1, "started": now_ms(), "language": spoken,
+            "words": own, "still": options.get("motion") is False,
             "captain": captain["name"], "team": team, "waits_for_ci": bool(ci.get("wait_for_checks") or ci.get("command")),
             "checks": [g["run"] for g in profile.get("verify") or [] if g.get("run")]
             + ([ci["command"]] if ci.get("command") else []),
