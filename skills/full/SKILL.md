@@ -119,7 +119,7 @@ As `quick` step 9, with the table in rules §5; no commit.
 
 `cd <checkout>` as a command of its own (rules §7), then `sh {scripts}/run task.py finish <slug>`. Report as rules §8 says: the PR link, what was
 built (stories done, blocked, skipped), the decisions to review, verification and CI, then the
-merge question in its own paragraph.
+merge question in its own paragraph. On a yes: `gh pr merge <n> --<merge.method>` (rules §6).
 
 ## Change mode
 
