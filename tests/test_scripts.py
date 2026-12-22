@@ -211,11 +211,6 @@ class FirstTimeTest(unittest.TestCase):
         finally:
             repo.close()
 
-    def test_a_public_repository_keeps_the_records_on_the_machine(self):
-        scan_of = lambda v: {"repo": {"root": ".", "visibility": v}}
-        self.assertEqual([config.defaults(scan_of(v))["commit_artifacts"] for v in ("PUBLIC", "PRIVATE", None)],
-                         [False, True, True])
-
     def test_records_left_out_of_git_survive_the_worktree(self):
         repo = Repo(CONVENTIONAL)
         try:

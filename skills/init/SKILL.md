@@ -67,7 +67,8 @@ base branch · branch names · bug-fix branch names · commit format (style, sec
 · merge method and policy · PR (draft, language, title suffix, template) · verification
 commands · CI (wait for checks, CI command) · task worktree folder, files copied in, setup
 commands · docs to keep current · run records (in the pull request, or only on this machine: the default for a
-public repository, because PRDs and decisions would be readable by everyone) · team · keep-going (the run continues until done, like `/goal`)
+public repository, because PRDs and decisions would be readable by everyone, and where GitHub did not say who
+can read it; name which of the two it is) · team · keep-going (the run continues until done, like `/goal`)
 · token saver (compact at 50% of the auto-compact window).
 
 No verification command found: say it in plain words above the table ("I found no way to test this

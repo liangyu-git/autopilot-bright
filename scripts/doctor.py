@@ -40,14 +40,16 @@ def gh_accounts():
 
 def permission(root, account=None):
     """What the active gh account, or another signed-in one, may do in this repository."""
+    from scan import remote_info
     env = dict(os.environ)
+    _, host, name = remote_info(root)
     if account:
         code, token = run(["gh", "auth", "token", "--user", account])
         if code:
             return ""
         env["GH_TOKEN"] = token
     try:
-        p = subprocess.run(["gh", "repo", "view", "--json", "viewerPermission", "--jq", ".viewerPermission"],
+        p = subprocess.run(["gh", "repo", "view"] + ([name] if host == "github.com" else []) + ["--json", "viewerPermission", "--jq", ".viewerPermission"],
                            cwd=str(root), env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                            universal_newlines=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):

@@ -57,6 +57,11 @@ def plain_form(run):
     return re.sub(r" -t \.(?= |$)", "", text) if " unittest " in text else text
 
 
+def in_the_way(base, template, user):
+    """Whether the base branch leaves no room for the names: git makes no dev/x beside a branch dev."""
+    return template.replace("{user}", user).startswith(base + "/")
+
+
 def defaults(scan):
     """Every answer init would recommend, so a user who accepts them answers nothing."""
     repo = scan.get("repo") or {}
@@ -64,7 +69,11 @@ def defaults(scan):
     commit = scan.get("commit") or {}
     style = (commit.get("style") or {}).get("value") or "conventional"
     detected_branch = (scan.get("branch") or {}).get("value") or ""
-    if detected_branch and "{slug}" in detected_branch:
+    base = (scan.get("base_branch") or {}).get("value") or "main"
+    user = repo.get("user") or "me"
+    if detected_branch == "autopilot/{slug}" or in_the_way(base, detected_branch or "dev/{user}/{slug}", user):
+        branch, fix_branch = "autopilot/{slug}", "autopilot/fix-{id}"
+    elif detected_branch and "{slug}" in detected_branch:
         branch = detected_branch.replace("{slug}", "autopilot-{slug}")
         fix_branch = detected_branch.replace("{slug}", "autopilot-fix-{id}")
     else:
@@ -105,8 +114,8 @@ def defaults(scan):
         verify += from_ci
     ci = (scan.get("ci") or {}).get("value") or {}
     return {
-        "user": repo.get("user") or "me",
-        "base_branch": (scan.get("base_branch") or {}).get("value") or "main",
+        "user": user,
+        "base_branch": base,
         "branch_template": branch,
         "fix_branch_template": fix_branch,
         "commit": {
@@ -141,8 +150,9 @@ def defaults(scan):
         "icons": "emoji",
         "output_dir": ".autopilot",
         # A run's PRD, decisions and records go into the pull request; not for the whole world to
-        # read unless the user wants that. False keeps them in the clone's git directory.
-        "commit_artifacts": repo.get("visibility") != "PUBLIC",
+        # read unless the user wants that, nor when nobody can tell who reads it. False keeps them in
+        # the clone's git directory.
+        "commit_artifacts": repo.get("visibility") in ("PRIVATE", "INTERNAL"),
         # Keep the session that started a run going until the run is done (plugin Stop hook).
         "goal": {"enabled": True, "max_continues": 40},
         # Compact at this share of the auto-compact window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in
@@ -193,6 +203,9 @@ def problems(p):
     for tpl in (p.get("branch_template", ""), p.get("fix_branch_template", "")):
         if re.search(r"[\s~^:?*\[\\]|\.\.|//|^/|/$", tpl):
             out.append("not a valid git branch template: " + tpl)
+        elif in_the_way(p.get("base_branch") or "main", tpl, p.get("user") or "me"):
+            out.append("%s: git makes no such branch beside the base branch %s; use autopilot/{slug} and "
+                       "autopilot/fix-{id}" % (tpl, p.get("base_branch") or "main"))
     if (p.get("commit") or {}).get("style") not in STYLES:
         out.append("commit.style must be one of " + ", ".join(STYLES))
     if (p.get("merge") or {}).get("policy") not in MERGE_POLICIES:
