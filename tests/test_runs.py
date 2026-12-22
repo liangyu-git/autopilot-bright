@@ -81,5 +81,55 @@ class WhichRunTest(RunTestCase):
         self.assertEqual(json.loads(self.t("show"))["slug"], "a")
 
 
+class WhichSessionTest(RunTestCase):
+    def marker(self, slug="login"):
+        return json.loads((self.repo.root / ".git/autopilot/active" / (slug + ".json")).read_text())
+
+    def flights(self):
+        return sorted(f.stem for f in (self.repo.root / ".git/autopilot/flights").glob("*.json"))
+
+    def hook(self, name, session):
+        event = {"session_id": session, "cwd": str(self.repo.root)}
+        return self.repo.script("hooks.py", name, stdin=json.dumps(event)).stdout.strip()
+
+    def test_a_run_follows_the_session_that_works_on_it(self):
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        path = Path(self.start("login")["path"])
+        self.t("new", "--slug", "login", "--mode", "quick", "--request", "x", cwd=path)
+        works = [lambda: self.start("login"),
+                 lambda: self.t("stage", "build", "--next", "x", cwd=path),
+                 lambda: self.t("decide", "--by", "pm", "--text", "x", cwd=path),
+                 lambda: self.t("add", "epic", "--title", "x", cwd=path),
+                 lambda: self.t("mark", "E01", "ready", cwd=path)]
+        for n, work in enumerate(works, 2):
+            session = "s-%d" % n
+            self.repo.env["CLAUDE_CODE_SESSION_ID"] = session
+            self.t("show", cwd=path)
+            self.assertEqual(self.marker()["session"], "s-%d" % (n - 1), "looking takes nothing over")
+            work()
+            self.assertEqual(self.marker()["session"], session)
+            self.assertEqual(self.flights(), [session], "the strip moves with the run")
+            self.assertIn("block", self.hook("stop", session))
+            self.assertEqual(self.hook("stop", "s-%d" % (n - 1)), "")
+
+    def test_a_strip_that_already_flies_keeps_its_own_flight(self):
+        for session, slug in (("s-1", "one"), ("s-2", "two")):
+            self.repo.env["CLAUDE_CODE_SESSION_ID"] = session
+            self.t("new", "--slug", slug, "--mode", "quick", "--request", "x")
+        self.t("stage", "--run", "one", "build", "--next", "x")
+        self.assertEqual(self.flights(), ["s-2"])
+        flight = json.loads((self.repo.root / ".git/autopilot/flights/s-2.json").read_text())
+        self.assertEqual(sorted(flight["runs"]), ["one", "two"])
+
+    def test_a_resumed_session_is_told_where_its_run_is(self):
+        entry, = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"]
+        self.assertEqual(entry["matcher"].split("|"), ["compact", "resume"])
+        name = entry["hooks"][0]["command"].split()[-1]
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        self.t("new", "--slug", "login", "--mode", "quick", "--request", "x")
+        self.assertIn("autopilot run `login`", self.hook(name, "s-1"))
+        self.assertEqual(self.hook(name, "s-2"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

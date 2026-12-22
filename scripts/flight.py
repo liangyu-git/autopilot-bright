@@ -231,6 +231,28 @@ def route(stops, language):
     quietly(change, edit, language or language_of(" ".join(n for _, n in stops)), is_new=True)
 
 
+def adopt(session, slug):
+    """Another session goes on with a run: its strip comes along, so none is left behind."""
+    def move():
+        path, old = flight_file(), folder() / ("%s.json" % session)
+        with locked(old):
+            theirs = read(old)
+            if not path or not theirs or slug not in theirs["runs"]:
+                return
+            mine = read(path)
+            if not mine or (mine.get("view") or {}).get("phase") in ("landed", "stopped"):
+                os.replace(old, path)
+                return
+            # This session flies already: touch() adds the run to its own flight.
+            del theirs["runs"][slug]
+            if theirs["runs"]:
+                refresh(theirs)
+                write(old, theirs)
+            else:
+                old.unlink()
+    quietly(move)
+
+
 def land():
     """Everything on the route is dealt with; what was never started counts as skipped."""
     path = flight_file()
