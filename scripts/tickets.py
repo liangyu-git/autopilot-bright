@@ -350,11 +350,15 @@ TEXTS = {"new": {"request": True}, "stage": {"next": False, "note": False},
 
 
 def read_texts(a):
-    """The `key: value` lines of --stdin. A key counts once, so a request may contain `request:` itself."""
+    """The `key: value` lines of --stdin. A command with one text takes everything after its key, so a
+    request stays whole; with several, a key that comes twice is refused rather than guessed."""
     keys = list(TEXTS[a.cmd])
     found, key = {}, None
     for line in sys.stdin.buffer.read().decode("utf-8").rstrip("\n").split("\n"):
-        m = re.match(r"(%s):(?: |$)" % "|".join(keys), line)
+        m = re.match(r"(%s)[:：] ?" % "|".join(keys), line)
+        if m and m.group(1) in found and len(keys) > 1:
+            raise SystemExit("`%s:` starts two lines, and only one can be the key: put a space before the one that "
+                             "belongs to a text" % m.group(1))
         if m and (m.group(1) == "stop" or m.group(1) not in found):
             key = m.group(1)
             found.setdefault(key, []).append([line[m.end():]])
