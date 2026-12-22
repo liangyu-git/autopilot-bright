@@ -1,7 +1,8 @@
 """The autopilot profile of a repository: what init decided, read by every mode.
 
     sh run config.py defaults --scan scan.json     a recommended profile from a scan
-    sh run config.py write --scope local|shared    validate stdin JSON and save it
+    sh run config.py write --scope local|shared    validate stdin JSON and save it; --from profile starts
+                                                     from what is saved and adds the settings of a new version
     sh run config.py show                          the profile in effect, merged
     sh run config.py get <dotted.key>              one value
     sh run config.py validate                      problems, exit 1 if any
@@ -10,10 +11,12 @@
                                                      .claude/settings.local.json
 
 local lives in the clone's git directory (every worktree sees it, git never commits it);
-shared is .autopilot/profile.json, committed so the team uses the same answers. Local wins.
+shared is .autopilot/profile.json, committed so the team uses the same answers. Local wins, and beside a
+shared one holds only the name of its user and what differs.
 """
 
 import argparse
+import copy
 import json
 import re
 import shlex
@@ -22,14 +25,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import TEAM, common_dir, emit, icon_ok, load_profile, main_root, save_profile  # noqa: E402
+from common import (TEAM, common_dir, emit, icon_ok, join_teams, load_profile, main_root, profile_paths,  # noqa: E402
+                    read_profile, save_profile)
 from scan import is_check  # noqa: E402
 
 STYLES = ("bracket-sections", "conventional", "ticket-prefix", "gitmoji", "plain")
 MERGE_POLICIES = ("ask", "after-ci")
-# What the roles were called up to 0.3.2, saved in every profile although nobody chose it.
-OLD_NAMES = {"captain": "Bright", "pm": "Nora", "advisor": "Hugo", "po": "Iris", "ux": "Mia",
-             "architect": "Vivianne", "dev": "Jack", "reviewer": "Charlie", "qa": "Sam"}
 
 
 def plain_form(run):
@@ -160,31 +161,35 @@ def defaults(scan):
 
 def whole_team(profile):
     """The profile with every role in it, for reading and for changing one of them."""
-    chosen = profile.get("team") or {}
-    known = {role: dict({"name": t["name"], "icon": t["icon"]}, **(chosen.get(role) or {})) for role, t in TEAM.items()}
-    return dict(profile, team=dict(chosen, **known))
+    return dict(profile, team=join_teams({role: {"name": t["name"], "icon": t["icon"]} for role, t in TEAM.items()},
+                                         profile.get("team") or {}))
 
 
-def chosen_team(profile):
-    """The profile with only what differs from the defaults in `team`, and no `team` when nothing does."""
+def chosen_team(profile, shared=None):
+    """The profile with only what differs from the shared one, or else from the defaults, in `team`; no
+    `team` when nothing does."""
+    known = whole_team(shared or {})["team"]
     team = {}
     for role, entry in (profile.get("team") or {}).items():
-        own = {k: v for k, v in entry.items() if v != TEAM.get(role, {}).get(k)}
+        own = {k: v for k, v in entry.items() if v != known.get(role, {}).get(k)}
         if own:
             team[role] = own
     rest = {k: v for k, v in profile.items() if k != "team"}
     return dict(rest, team=team) if team else rest
 
 
-def without_old_names(profile):
-    if profile.get("version", 1) >= 2:
-        return profile
-    return dict(profile, team={role: {k: v for k, v in entry.items() if (k, v) != ("name", OLD_NAMES.get(role))}
-                               for role, entry in (profile.get("team") or {}).items()})
+KINDS = {dict: "a group of settings in {}", list: "a list in []", str: "a text in quotes"}
 
 
 def problems(p):
-    out = []
+    out = ["%s must be %s" % (key, KINDS[type(value)]) for key, value in defaults({}).items()
+           if type(value) in KINDS and p.get(key) is not None and not isinstance(p[key], type(value))]
+    out += ["team.%s must be {\"name\": ..., \"icon\": ...}" % role for role, entry in (p.get("team") or {}).items()
+            if not isinstance(entry, dict)] if isinstance(p.get("team"), dict) else []
+    out += ["verify entry must be {\"name\": ..., \"cwd\": ..., \"run\": ...}, not " + json.dumps(entry, ensure_ascii=False)
+            for entry in p.get("verify") or [] if not isinstance(entry, dict)] if isinstance(p.get("verify"), list) else []
+    if out:
+        return out
     for key in ("base_branch", "branch_template", "fix_branch_template", "commit", "merge", "pr"):
         if key not in p:
             out.append("missing " + key)
@@ -367,6 +372,67 @@ def from_scan(path=None):
     return defaults(json.loads(path.read_text(encoding="utf-8")))
 
 
+def fill(profile, known, only=None, path=""):
+    """Add the settings a saved profile does not have yet, with their recommended values; their names."""
+    added = []
+    for key, value in known.items():
+        name = path + key
+        if only and not (only + ".").startswith(name + ".") and not name.startswith(only + "."):
+            continue
+        if key not in profile:
+            profile[key] = copy.deepcopy(value)
+            added.append(name)
+        elif isinstance(value, dict) and isinstance(profile[key], dict):
+            added += fill(profile[key], value, only, name + ".")
+    return added
+
+
+def write_profile(source, scope, changes):
+    """Save the profile of a scope; says what was added on the way."""
+    paths = profile_paths()
+    team = read_profile(paths["shared"])
+    beside = scope == "local" and team is not None
+    scan = common_dir() / "autopilot" / "scan.json"
+    known = from_scan() if scan.exists() else defaults({})
+    added = []
+    if source == "stdin":
+        profile = json.load(sys.stdin)
+    elif source == "defaults":
+        profile = from_scan()
+    else:
+        effective = load_profile()
+        profile = whole_team(team if scope == "shared" and team is not None else effective)
+        profile.setdefault("user", effective["user"])
+        if not beside:  # what the team does not have yet is not this machine's to decide
+            added = fill(profile, known)
+    profile.pop("_scopes", None)
+    for change in changes:
+        fill(profile, known, only=change.partition("=")[0])
+        assign(profile, change)
+    found = problems(profile)
+    if found:
+        raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
+    if scope == "shared":
+        is_first = team is None and source != "profile"
+        user = profile.pop("user", None)
+        team = chosen_team(profile)
+        path = save_profile(team, "shared")
+        mine = read_profile(paths["local"]) or {}
+        mine.setdefault("user", user or load_profile()["user"])
+        if is_first:  # new answers for everyone: the ones this machine had before would hide them
+            mine = {"user": mine["user"]}
+    else:
+        mine = profile
+    mine = chosen_team(mine, team)
+    if team is not None:
+        mine = {key: value for key, value in mine.items() if key == "user" or key not in team or team[key] != value}
+    if scope == "local":
+        path = save_profile(mine, "local")
+    else:
+        save_profile(mine, "local")
+    return path, added
+
+
 def assign(profile, change):
     """Apply one KEY=JSON change; the key must exist, so a typo is not saved as a new setting."""
     dotted, sep, raw = change.partition("=")
@@ -404,20 +470,12 @@ def main():
     if args.cmd == "defaults":
         emit(from_scan(args.scan))
     elif args.cmd == "write":
-        if args.source == "stdin":
-            profile = json.load(sys.stdin)
-        else:
-            profile = from_scan() if args.source == "defaults" else whole_team(without_old_names(load_profile()))
-            profile.pop("_scopes", None)
-        for change in args.set:
-            assign(profile, change)
-        found = problems(profile)
-        if found:
-            raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
-        path = save_profile(chosen_team(profile), args.scope)
+        path, added = write_profile(args.source, args.scope, args.set)
         exclude_runs(load_profile(), main_root())
         drop_saver(load_profile(), main_root())
         print("saved %s profile: %s" % (args.scope, path))
+        if added:
+            print("new settings, with their recommended values: " + ", ".join(added))
         if args.scope == "shared":
             print("commit it so the team gets it: git add %s" % path.relative_to(main_root()))
     elif args.cmd == "show":

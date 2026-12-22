@@ -21,14 +21,18 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
    sh {scripts}/run config.py defaults
    sh {scripts}/run config.py show
    ```
-   Keys in the defaults that the profile lacks are new settings: add them with their default
-   value. Ask (with `AskUserQuestion`, recommended first) only about a new setting whose default
-   could surprise the user. Roles that still have the names earlier versions gave them are called by
-   their job after step 4, which does that by itself; a name the user chose stays. Say so in one line.
+   Keys in the defaults that the profile lacks are new settings: step 4 adds them by itself with
+   their recommended value and prints their names. Ask (with `AskUserQuestion`, recommended first) only
+   about a new setting whose default could surprise the user. Roles that still have the names earlier
+   versions gave them are called by their job now, and step 4 takes the old names out of the file; a name
+   the user chose stays. Say so in one line.
 3. Also report what changed in the repository since init: a new base branch, a different commit
    format in recent history, new verify commands, new hooks. Offer to update those entries.
-4. Save with `sh {scripts}/run config.py write --from profile --scope <the scope it came from>` and
-   one `--set key=<JSON>` per change (`--from defaults` when the user wants to start over), then
+4. Save with `sh {scripts}/run config.py write --from profile --scope <scope>` and
+   one `--set key=<JSON>` per change (`--from defaults` when the user wants to start over). The scope is
+   the one `_scopes` in `show` names. With both, `shared` first: the new settings and what holds for the
+   whole team, and tell the user to commit `.autopilot/profile.json`. Then `local`, only for what this person wants
+   otherwise on this machine: it keeps their name and what differs, and it wins. Then
    `sh {scripts}/run config.py permissions --apply` when `.claude/settings.local.json` holds
    autopilot's rules, so that they match this version. Run `sh {scripts}/run rehearse.py` and
    report the result, then `sh {scripts}/run doctor.py --remember`.
