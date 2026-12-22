@@ -393,6 +393,33 @@ class FinishTest(RunTestCase):
         self.repo.script("task.py", "finish", "login")
         self.assertFalse(path.exists())
 
+    def test_work_that_git_cannot_see_is_not_thrown_away(self):
+        path = Path(self.start("login")["path"])
+        (path / "new.txt").write_text("work")
+        index = Path(self.repo.git("rev-parse", "--absolute-git-dir", cwd=path)) / "index"
+        index.write_bytes(b"broken")
+        said = self.refused("task.py", "finish", "login")
+        self.assertIn("nothing was removed", said)
+        self.assertTrue((path / "new.txt").exists())
+        listed = json.loads(self.repo.script("task.py", "list").stdout)
+        self.assertEqual([(t["slug"], t["dirty"]) for t in listed], [("login", None)])
+        self.repo.script("task.py", "finish", "login", "--force")
+        self.assertFalse(path.exists())
+
+
+class NamesThatEndTheSameTest(RunTestCase):
+    def test_a_branch_whose_name_only_ends_the_same_is_another_one(self):
+        self.repo.setup_profile(branch_template="autopilot-{slug}")
+        self.repo.git("checkout", "-q", "-b", "mine")
+        self.grow(self.repo.root, "mine")
+        self.repo.git("push", "-q", "origin", "HEAD:refs/heads/team/autopilot-login")
+        started = self.start("login")
+        self.assertEqual((started["branch"], started["resumed"]), ("autopilot-login", False))
+        self.repo.git("push", "-q", "origin", "HEAD:refs/heads/team/develop")
+        self.repo.setup_profile(base_branch="develop")
+        doctor = {r["check"]: r["state"] for r in json.loads(self.repo.script("doctor.py", "--json").stdout)}
+        self.assertEqual(doctor["origin"], "fail")
+
 
 if __name__ == "__main__":
     unittest.main()

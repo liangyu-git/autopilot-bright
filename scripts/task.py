@@ -50,7 +50,7 @@ def branch_name(profile, slug, kind, ident):
 def merged(root, profile, name, branch, base):
     """How the branch's work reached the base already (a sentence), or None: it did not, or nobody can tell."""
     tip = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False) or git(
-        "ls-remote", "--heads", "origin", branch, cwd=root, check=False).split("\t")[0]
+        "ls-remote", "--heads", "origin", "refs/heads/" + branch, cwd=root, check=False).split("\t")[0]
     for pr in gh_json(["pr", "list", "--head", branch, "--state", "merged",
                        "--json", "number,headRefOid,isCrossRepository"], root) or []:
         if pr.get("isCrossRepository"):
@@ -117,7 +117,7 @@ def abandoned(kept):
 
 def exists(root, branch):
     return bool(git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
-                or git("ls-remote", "--heads", "origin", branch, cwd=root, check=False))
+                or git("ls-remote", "--heads", "origin", "refs/heads/" + branch, cwd=root, check=False))
 
 
 def refuse_merged(a, profile, root, branch, base, path):
@@ -237,7 +237,7 @@ def add_worktree(root, path, branch, base):
     git("worktree", "prune", cwd=root)  # a folder that was deleted by hand still holds its branch
     path.parent.mkdir(parents=True, exist_ok=True)
     local = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
-    if not local and git("ls-remote", "--heads", "origin", branch, cwd=root, check=False):
+    if not local and git("ls-remote", "--heads", "origin", "refs/heads/" + branch, cwd=root, check=False):
         fetch(root, "refs/heads/%s:refs/heads/%s" % (branch, branch))
         local = "fetched"
     if local:
@@ -306,11 +306,16 @@ def unpushed(path):
         ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], cwd=str(path),
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
         if ancestor:
-            return int(git("rev-list", "--count", sha + "..HEAD", cwd=path, check=False) or 0)
+            return int(git("rev-list", "--count", sha + "..HEAD", cwd=path))
     target = upstream or ("origin/" + branch)
     if not git("rev-parse", "--verify", "-q", target, cwd=path, check=False):
-        return int(git("rev-list", "--count", "HEAD", "--not", "--remotes", cwd=path, check=False) or 0)
-    return int(git("rev-list", "--count", target + "..HEAD", cwd=path, check=False) or 0)
+        return int(git("rev-list", "--count", "HEAD", "--not", "--remotes", cwd=path))
+    return int(git("rev-list", "--count", target + "..HEAD", cwd=path))
+
+
+def changed_files(path):
+    return [line.split(None, 1)[-1].strip('"') for line in git(
+        "-c", "core.quotePath=false", "status", "--porcelain", "-uall", cwd=path).splitlines()]
 
 
 def cmd_finish(a, profile, root):
@@ -331,12 +336,16 @@ def cmd_finish(a, profile, root):
     # The run's own state changes when it is marked done, after the last push; committing it would start
     # CI again for nothing, so it does not count as unsaved work. Nor does a decision made that late: it
     # is kept on this machine. Anything else of the run (a plan, a story) should have been committed.
-    changed = [line.split(None, 1)[-1].strip('"') for line in git(
-        "-c", "core.quotePath=false", "status", "--porcelain", "-uall", cwd=path, check=False).splitlines()]
     own = records_path(profile, a.slug)
+    try:
+        changed, ahead = changed_files(path), unpushed(path)
+    except SystemExit as e:
+        if not a.force:
+            raise SystemExit("git cannot tell whether %s holds work that is saved nowhere else, so nothing was removed. Put that "
+                             "right, or pass --force to give it up: %s" % (path, e))
+        changed, ahead = [own + "/decisions.md"] if records.is_dir() else [], 0  # the records are kept
     dirty = [f for f in changed if f not in (own + "/run.json", own + "/decisions.md")]
     is_late = own + "/decisions.md" in changed
-    ahead = unpushed(path)
     if ahead and not dirty:
         # GitHub removes a merged branch, and then its commits look as if nobody had them.
         base = profile.get("base_branch") or "main"
@@ -366,10 +375,12 @@ def cmd_list(a, profile, root):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
         wt = Path(fields.get("worktree", ""))
         if base.resolve() in wt.parents and wt.is_dir():
-            out.append({"slug": wt.name, "path": str(wt),
-                        "branch": fields.get("branch", "").replace("refs/heads/", ""),
-                        "dirty": bool(git("status", "--porcelain", cwd=wt, check=False)),
-                        "unpushed": unpushed(wt)})
+            try:
+                dirty, ahead = bool(changed_files(wt)), unpushed(wt)
+            except SystemExit:  # git cannot tell; the others are still listed
+                dirty = ahead = None
+            out.append({"slug": wt.name, "path": str(wt), "branch": fields.get("branch", "").replace("refs/heads/", ""),
+                        "dirty": dirty, "unpushed": ahead})
     emit(out)
 
 
