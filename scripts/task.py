@@ -43,15 +43,22 @@ def branch_name(profile, slug, kind, ident):
     return name
 
 
-def merged(root, branch, base):
+def merged(root, profile, name, branch, base):
     """How the branch's work reached the base already (a sentence), or None: it did not, or nobody can tell."""
     tip = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False) or git(
         "ls-remote", "--heads", "origin", branch, cwd=root, check=False).split("\t")[0]
+    for pr in gh_json(["pr", "list", "--head", branch, "--state", "merged",
+                       "--json", "number,headRefOid,isCrossRepository"], root) or []:
+        if pr.get("isCrossRepository"):
+            continue  # somebody's fork has a branch of the same name
+        head = pr["headRefOid"]
+        if tip and tip != head and not git("rev-parse", "--verify", "-q", head + "^{commit}", cwd=root, check=False):
+            # It went on after this clone last saw it: "Update branch", or a push from another machine.
+            git("fetch", "-q", "origin", "refs/pull/%d/head" % pr["number"], cwd=root, check=False)
+        if not tip or tip == head or in_history(root, tip, head):
+            return "its pull request #%d was merged" % pr["number"]
     if not tip:
         return None
-    for pr in gh_json(["pr", "list", "--head", branch, "--state", "merged", "--json", "number,headRefOid"], root) or []:
-        if tip == pr["headRefOid"] or in_history(root, tip, pr["headRefOid"]):
-            return "its pull request #%d was merged" % pr["number"]
     target = "origin/" + base
     # A merge commit keeps the commits beside the base's own line; a rebase leaves copies of them. A
     # branch without a commit of its own is neither: it is a start that was cut short.
@@ -59,7 +66,22 @@ def merged(root, branch, base):
         line = git("rev-list", "--first-parent", target, cwd=root, check=False).split()
         return None if tip in line else "it was merged into " + base
     left = git("cherry", target, tip, cwd=root, check=False).splitlines()
-    return "its commits are in %s already" % base if left and all(x.startswith("-") for x in left) else None
+    if left and all(x.startswith("-") for x in left):
+        return "its commits are in %s already" % base
+    # A squash: one commit in the base that changes what the whole branch changes.
+    fork = git("merge-base", target, tip, cwd=root, check=False)
+    squashed = fork and git("-c", "user.name=autopilot", "-c", "user.email=autopilot@localhost", "commit-tree",
+                            tip + "^{tree}", "-p", fork, "-m", "squashed", cwd=root, check=False)
+    if squashed and git("cherry", target, squashed, cwd=root, check=False).startswith("-"):
+        return "it was squashed into " + base
+    # One that solved a conflict changes something else, but the run's records went with it as they are.
+    # They are a branch's last commit: work after them was not merged, or nobody can tell.
+    rel = records_path(profile, name)
+    mine = git("rev-parse", "--verify", "-q", "%s:%s" % (tip, rel), cwd=root, check=False)
+    if mine and mine == git("rev-parse", "--verify", "-q", "%s:%s" % (target, rel), cwd=root, check=False) \
+            and git("log", "-1", "--format=%H", tip, "--", rel, cwd=root, check=False) == tip:
+        return "%s holds its records as they are" % base
+    return None
 
 
 def in_history(root, commit, target):
@@ -67,10 +89,17 @@ def in_history(root, commit, target):
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
+def records_path(profile, name):
+    return "%s/runs/%s" % ((profile.get("output_dir") or ".autopilot").strip("/"), name)
+
+
 def recorded(root, profile, name, base):
-    """Whether the base holds the records of a run with this name."""
-    rel = "%s/runs/%s/run.json" % ((profile.get("output_dir") or ".autopilot").strip("/"), name)
-    return bool(git("rev-parse", "--verify", "-q", "origin/%s:%s" % (base, rel), cwd=root, check=False))
+    """Where the records of an earlier run with this name are, in words, or None."""
+    if git("rev-parse", "--verify", "-q", "origin/%s:%s" % (base, records_path(profile, name)), cwd=root, check=False):
+        return "%s holds the records of a finished run with that name" % base
+    if run_folders(profile, root, root, name)[1].is_dir():
+        return "this machine keeps the records of an earlier run with that name, and its branch is gone"
+    return None
 
 
 def exists(root, branch):
@@ -80,16 +109,16 @@ def exists(root, branch):
 
 def refuse_merged(a, profile, root, branch, base, path):
     """More work on a merged branch would never reach the base: name a start that is free."""
-    why = merged(root, branch, base)
-    if not why and not path.exists() and not exists(root, branch) and recorded(root, profile, a.slug, base):
-        why = "%s holds the records of a finished run with that name" % base
+    why = merged(root, profile, a.slug, branch, base)
+    if not why and not path.exists() and not exists(root, branch):
+        why = recorded(root, profile, a.slug, base)
     if not why:
         return
     for n in range(2, 1000):
         name, ident = "%s-%d" % (a.slug, n), "%s-%d" % (a.id or a.slug, n)
         other = "%s-%d" % (a.branch, n) if a.branch else branch_name(profile, name, a.kind, ident if a.id else None)
         if not (worktree_dir(profile, root) / name).exists() and not exists(root, other) \
-                and not recorded(root, profile, name, base):
+                and not recorded(root, profile, name, base) and not merged(root, profile, name, other, base):
             break
     again = "task.py start " + name + (" --kind fix" if a.kind == "fix" else "") + (
         " --id " + shlex.quote(ident) if a.id else "") + (" --base " + a.base if a.base else "") + (
@@ -152,8 +181,7 @@ def cmd_start(a, profile, root):
 
 def run_folders(profile, root, path, slug):
     """Where a run's records are in its worktree, and where they are kept when git does not."""
-    out = (profile.get("output_dir") or ".autopilot").strip("/")
-    return path / out / "runs" / slug, common_dir(root) / "autopilot" / "runs" / slug
+    return path / records_path(profile, slug), common_dir(root) / "autopilot" / "runs" / slug
 
 
 def unpushed(path):
@@ -197,7 +225,7 @@ def cmd_finish(a, profile, root):
         # GitHub removes a merged branch, and then its commits look as if nobody had them.
         base = profile.get("base_branch") or "main"
         git("fetch", "-q", "origin", base, cwd=root, check=False)
-        ahead = 0 if merged(root, branch, base) else ahead
+        ahead = 0 if merged(root, profile, a.slug, branch, base) else ahead
     if (dirty or ahead) and not a.force:
         raise SystemExit("worktree %s has %s; push it or pass --force" % (
             path, "uncommitted changes" if dirty else "%d unpushed commit(s)" % ahead))
