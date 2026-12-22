@@ -5,36 +5,39 @@ win over this file wherever they differ.
 
 ## Before anything: is this the right place?
 
-The user may be new. When a run cannot start here, change nothing, say why in one sentence and give
-the exact lines to type, in their language, ready to paste. Never work around it.
+When a run cannot start here, change nothing, say why in one sentence and give the exact lines to type, in the
+user's language, ready to paste. Never work around it.
 
-- **Another project.** A run works in the repository this Claude session was opened in: the flight
-  strip and the keep-going hook only see that one. When the request is about another repository,
-  even one you can reach, stop and give: `cd <its folder>`, `claude`, then the request with its
-  `/autopilot` command.
-- **Not set up yet.** `task.py start` refuses when there is no profile. Stop and give:
-  `/autopilot:init`, then the request with its `/autopilot` command. Never run init, or write a
-  profile, for a user who did not ask for it: the answers are theirs.
+- **Another project.** The flight strip and the keep-going hook only see the repository this Claude session was
+  opened in. When the request is about another one, even one you can reach, stop and give: `cd <its folder>`,
+  `claude`, then the request with its `/autopilot` command.
+- **Not set up yet.** `task.py start` refuses when there is no profile. Stop and give: `/autopilot:init`, then the
+  request with its `/autopilot` command. Never run init or write a profile unasked: the answers are the user's.
 
 ## Names used below
 
-- `{scripts}` and `{refs}` are the plugin's `scripts` and `references` folders; the skill that
-  sent you here gives their absolute paths. Run scripts as `sh {scripts}/run <name>.py` with the
-  path written out.
+- `{scripts}` and `{refs}`: the skill that sent you here gives their absolute paths. Run scripts as
+  `sh {scripts}/run <name>.py` with the path written out.
 - **The profile** is what `sh {scripts}/run config.py show` prints. Read it once at the start. Its `notes` are what the
   user wants every run to know (which account to use, what to leave alone): act on them.
 - **When a plugin script does not run** (refused, uv missing, an error it does not explain), stop
-  and report it. Never do its work by hand: without `task.py start` there is no task worktree,
-  and a branch or an edit would land in the user's own checkout.
-- **`tell_the_user`** in what `task.py start` prints lists what changed in the environment since
-  init, or what will be missing later. The user has already been shown it: carry on, and repeat in
-  the report what is still open, in plain words with its fix. When `start` refuses, the run
-  ends there: its message is the report, what is wrong and the fix, no error dump. Never start
-  with another base branch or remote to get round it: which one is right is the user's to say. The one
-  exceptions: when it says the work was merged already, it names a start that is free, use that one; when it
-  says the branch went on in two places, it names the git step that puts them together, take it and start again.
+  and report it. Never do its work by hand: that would land in the user's own checkout.
+- **`tell_the_user`** in what `task.py start` prints: what changed since init, or will be missing later. The
+  user has seen it: carry on, and repeat in the report what is still open, in plain words with its fix.
+- **When `start` refuses**, the run ends there: its message is the report, what is wrong and the fix, no error
+  dump. Never start with another base branch or remote to get round it: that is the user's to say. Two
+  exceptions: the work was merged already (it names a start that is free: use that one), and the branch
+  went on in two places (it names the git step that puts them together: take it, start again).
+- **The slug** is a task's name for good: the same request must find the same task. First
+  `sh {scripts}/run task.py list`: a task there that is this request (its slug and branch say so; in doubt
+  `tickets.py show` in its folder) keeps its slug. For a pull request take it from its head branch
+  (`gh pr view <n> --json headRefName`): what stands there where the profile's `branch_template` has `{slug}`; for a fix
+  `fix_branch_template` has `{id}`, and the slug is `fix-<id>`. Otherwise a new one: short, kebab-case.
+- **The base** is the profile's, unless the request names another: then `task.py start ... --base <branch>`. An
+  existing run keeps its own. `<base>` below is always the one `start` printed; to bring a branch up to date with it:
+  `sh {scripts}/run task.py rebase <slug>`.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
-  happen there; the user's own checkout is never touched.
+  happen there; the user's own checkout (`<checkout>`, printed too) is never touched.
 - **Text** (a request, a decision, a note, a title, a next step with details) goes to `tickets.py` on
   stdin, because the shell runs what stands between backticks or after `$`, even inside double quotes:
 
@@ -50,13 +53,15 @@ the exact lines to type, in their language, ready to paste. Never work around it
   Below, `--stdin (next, note)` is short for this form with those keys. Only fixed words without
   `` ` ``, `$`, `"` or `\` may stand in quotes on the command line. A line of a text that looks like a
   key (`why: ...`) gets a space before it. When a text contains the line `END_OF_TEXT`, choose another end word.
-- **The run** is the folder `tickets.py new` printed, inside the task worktree.
+- **The run** is the folder `tickets.py new` printed, inside the task worktree. When `start` prints a `run`, it is there
+  already: no `tickets.py new`, read `tickets.py show` and go on from its stage and next step. Stage `change`: it was
+  over or has its pull request, and the user wants more of it, or the rest.
 - **The team** is the profile's `team`; each role speaks as `icon Name`, the name being its job unless the
   user gave it another (or `[Name]` when the profile says `icons: ascii`). `{refs}/team.md` says who decides what.
 
 ## 1. Nobody is at the computer
 
-The user started the run and walked away. From here to the pull request link:
+From here to the pull request link:
 
 - **Ask nothing.** A question a step would put to the user goes to the role that owns that kind
   of decision (`{refs}/team.md`). That role decides, and the decision is logged:
@@ -66,9 +71,8 @@ The user started the run and walked away. From here to the pull request link:
 - **Write every command the way `{refs}/unattended.md` says**, so no repository hook stops the
   run for a click. The profile was rehearsed against this repository's hooks at init.
 - **Keep commands plain.** One job per command, no shell scripts of your own with background
-  jobs or `rm -rf` on a variable: Claude Code's own safety check stops removals it cannot
-  resolve, and only a person can approve them. Scratch files go in the run folder's `tmp/`
-  (`task.py finish` removes the worktree with it); never delete anything outside the worktree.
+  jobs or `rm -rf` on a variable: Claude Code stops removals it cannot resolve, and only a person can
+  approve them. Scratch files go in the run folder's `tmp/`; never delete anything outside the worktree.
 - **Hard stops are the only exception** (end of this file).
 
 ## 2. Checkpoint every stage, keep the context small
@@ -76,15 +80,17 @@ The user started the run and walked away. From here to the pull request link:
 Every document and record lives in files, so the conversation never has to carry them:
 
 - After each stage, and after each story:
-  `sh {scripts}/run tickets.py stage <stage> --stdin (next)`, then commit the run folder and push.
+  `sh {scripts}/run tickets.py stage <stage> --stdin (next)`, then commit the run folder and push. Never redo a finished stage.
   The next step is written for someone who remembers nothing: "Build E01-S03 (stories/E01-S03-...md)", not
   "continue".
 - **`commit_artifacts` false** (a public repository, usually): git ignores the run folder. Skip every
   "commit the run folder" step; the pull request's text holds the plan and the decisions itself,
   with no links to those files. `task.py finish` keeps them on this machine for later feedback.
-- Hold no file contents, diffs or logs in the conversation longer than the step that needs them.
-  Show only the tail of long output: write it to the run folder's `tmp/`, then `tail -40 <file>`. Heavy work (building a story, a review, a
-  critique) runs in a subagent that returns a short summary.
+- Hold no file contents, diffs or logs in the conversation longer than the step that needs them; of long
+  output show the tail (§5). Heavy work (building a story, a review, a
+  critique) runs in a subagent that returns a short summary. Give it the absolute paths it needs (worktree, run
+  folder, story file, `rules_files`, this file), the profile values it uses, and what to return: what it did, its
+  commits, the checks it ran with their results, its decisions (it logs them itself).
 - **Waiting for a subagent.** Claude Code runs it in the background and wakes the session with its
   report. Start it, end the turn with one line saying who is at work, and take the next step when the
   report is there. Meanwhile do not poll it, guess its result, do its work or change its files; the
@@ -92,25 +98,23 @@ Every document and record lives in files, so the conversation never has to carry
   its report is in. A subagent that ended without a usable report: start it once more, then do the step yourself.
 - **Where a subagent works.** Its commands all start in the folder the conversation stood in when it was started; a
   `cd` of its own does not last to the next command. So stand in the task worktree (`cd` as a command of its own)
-  before you start it, and tell it to check with `git rev-parse --show-toplevel` first: when that is not the
-  task worktree, it changes nothing and reports it.
+  before you start it, and tell it: "Your first command is `git rev-parse --show-toplevel`. When it does not print
+  <worktree>, change nothing and report that."
 - **Inside a subagent** waiting is different too: the end of its turn is its report, and what it left in
   the background may die with it. It runs commands in the foreground, starts a reviewer with
   `run_in_background` false, and never waits for CI: it reports, and the conductor waits.
-- The conductor enters the task worktree with `cd <task worktree>` as a command of its own; the shell stays there.
+- The conductor enters the task worktree with `cd <path>` as a command of its own; the shell stays there.
   When a result says the shell was reset, or after a subagent, `cd` again the same way before the
-  next command. Never `cd ... && git ...`: Claude Code asks a person about that form.
-- **The commit CI tests is the last commit.** Before the push that CI will test, commit everything:
-  the run folder, finished documents and story statuses. From then on commit nothing,
-  not even the run's own records: stages `pr` and `done` stay local, and results go into the pull
-  request's text. One more commit makes the tested version an old one, and the repository may ask
-  for the whole CI again. Only a real fix after a failure is committed, and it is tested again.
-- Compaction may happen at any time and loses nothing: the plugin tells the session afterwards
-  which run, stage and next step it was on. Then re-read this file and `tickets.py show`.
-- The plugin keeps the session going while its run is open (a Stop hook, like `/goal`, with no
-  model call). A run ends only with `tickets.py stage done`, or `tickets.py stage stopped --stdin
-  (note: why)` at a hard stop. Waiting on a background command (CI) is not a stop: Claude is woken
-  when it ends.
+  next command. Nobody writes `cd ... && git ...`: Claude Code asks a person about that form.
+- **The commit CI tests is the last commit.** Before the push that CI will test, commit everything: the run
+  folder, finished documents, story statuses. From then on commit nothing, or CI starts again: what `tickets.py`
+  changes stays local, and results go into the pull request's text. Only a real fix after a failure is
+  committed, and it is tested again.
+- Compaction or a restart may come at any time and loses nothing: the plugin tells the session which run,
+  stage and next step it was on (else `task.py list`). Then re-read this file and `tickets.py show`.
+- The plugin keeps the session going while its run is open (a Stop hook, with no model call). A run ends only
+  with `tickets.py stage done`, or `tickets.py stage stopped --stdin (note: why)` at a hard stop. Resting while
+  a subagent or CI works is no stop.
 
 ## 3. Decide, never invent facts
 
@@ -149,16 +153,17 @@ is not followed, and the report mentions it.
 
 ## 5. Verify for real
 
-- Run every entry of the profile's `verify` in the task worktree: `cd <worktree>/<cwd>` on its
-  own when `cwd` is not `.`, then `<run>` exactly as the profile has it.
+- Run every entry of the profile's `verify` in the task worktree, `<run>` exactly as the profile has it. When its
+  `cwd` is not `.`: the conductor writes `cd <worktree>/<cwd>` as a command of its own before it (and `cd <worktree>` after);
+  a subagent writes `cd <worktree>/<cwd> && <run>` as one command, for its `cd` does not last.
   Read the output; a passing claim needs a passing run.
 - Never pipe a check, or put `;` or `||` behind it: the shell then reports the last command, and a
-  failure looks like a pass. When the output is long: `<run> > <run folder>/tmp/verify.log 2>&1` as one
-  command, then `tail -40 <run folder>/tmp/verify.log` as the next.
+  failure looks like a pass. When the output is long: `<run> > <run folder>/tmp/verify.log 2>&1` (the absolute
+  path) as one command, then `tail -40 <run folder>/tmp/verify.log` as the next.
 - When `ci.command` is set, run it once on the final head. When `ci.wait_for_checks` is true,
   wait for the pull request's checks: `sh {scripts}/run checks.py <n>` in the worktree, started in
-  the background (`run_in_background`), then end the turn: Claude is woken when it ends. Never use
-  `gh pr checks --watch`: right after a push it fails, or shows the checks of the commit before.
+  the background (`run_in_background`), then end the turn: Claude is woken when it ends (never
+  `gh pr checks --watch`: right after a push it fails, or shows the checks of the commit before).
   Without a terminal Claude Code stops a background command after a while, so give it a `timeout` of
   `ci.timeout_minutes` plus 10 minutes, in milliseconds. It takes 2 hours at most: for more than 110
   minutes pass `--minutes 110` and, at exit code 4, start it again until `ci.timeout_minutes` are used up.
@@ -170,25 +175,24 @@ is not followed, and the report mentions it.
   | 3 | no check appeared | read the workflows' `on:` filters. They leave this change out: as 0, and the pull request says that no CI ran and why. Else **stop** |
   | 4 | over the time limit | **stop**, with the checks that still run |
   | 5 | it could not find out, and says why | put that right (push, wait for the network) and start it once more; again: **stop** |
-  | 6 | a conflict with the base branch | rebase, solve it, verify, push, wait again; not solvable without a person: **stop** |
+  | 6 | a conflict with the base branch | `task.py rebase <slug>`, solve it, verify, push, wait again; not solvable without a person: **stop** |
 
   **Stop** here means: the pull request stays a draft, `tickets.py stage stopped --stdin (note: what is
   open)`, and the report says it with the line that goes on. Then finish as after a green CI.
 - A failure in a file the branch does not touch is pre-existing: say so in the PR, do not fix
   it in this branch.
 - An environment problem (a missing dependency, a tool that will not start) is fixed within the
-  repository's own means: its install command, its containers, its setup script. Never install
-  a global toolchain, never run a destructive cleanup (`docker system prune`, `rm -rf` outside
-  the task worktree). Still broken after three distinct attempts: mark the story `blocked`
+  repository's own means: its install command, its containers, its setup script. No global
+  toolchain, no destructive cleanup (`docker system prune`). Still broken after three distinct attempts: mark the story `blocked`
   with the error and carry on with the rest.
 - Never claim what was not run. Say plainly when something was not checked in a browser.
 
 ## 6. Never cross these lines
 
-- **Never merge during a run.** Merge a pull request only when the user answered yes to the merge
-  question about it, or when the profile's `merge.policy` is `after-ci`, the user said so for this
-  run and its CI is green. Then: `gh pr merge <n> --<merge.method>`, and no other way. It may stop
-  for a click, which is right.
+- **Never merge during a run.** The report ends with the merge question, a paragraph of its own ("Merge #12 into
+  main?"): merging is the user's call. Merge a pull request only when they answered yes to that question about it, or
+  when the profile's `merge.policy` is `after-ci`, the user said so for this run and its CI is green. Then:
+  `gh pr merge <n> --<merge.method>`, and no other way. It may stop for a click, which is right.
 - **Never deploy**: `deploy` is always `never` for autopilot.
 - **No paid calls**: never set API keys, never call metered APIs, never run real jobs that cost
   money (`paid_calls: never`).
@@ -197,14 +201,14 @@ is not followed, and the report mentions it.
 
 ## 7. Leave no mess
 
-When the pull request is open and verified, leave the task worktree first: `cd <checkout>`, the user's own
-checkout as `task.py start` printed it, as a command of its own. Then `sh {scripts}/run task.py finish <slug>` (it
+When the pull request is open and verified, or the run stopped with everything pushed, leave the task worktree first:
+`cd <checkout>` as a command of its own. Then `sh {scripts}/run task.py finish <slug>` (it
 refuses while work is unpushed). Containers or caches the run started are stopped and removed by
 the repository's own commands.
 
 ## 8. The report
 
-The user was away and reads this first. In the language they write in:
+The user was away and reads this first, in the language they write in:
 
 1. **The captain's announcement**, two or three sentences: where the run is, what happened on the
    way (a check that failed and was fixed, a part that was skipped), and whether anything is
@@ -226,5 +230,8 @@ say why in one paragraph, and report:
 - The request carries no change at all, or two readings of it would build different things and
   the wrong one is costly to undo (ask one question, with the recommended reading first).
 - The work needs a secret, a paid call, production data, or a deploy to verify.
-- `gh` is not signed in, or the remote refuses the push.
+- The remote refuses the push. Or the work is pushed, its pull request is due, and `gh` still cannot open one
+  (not signed in, no access): until then such a finding of `start` stops nothing.
+- Nothing can be built before a fact is known, and there is nothing to commit that could ask for it: the report
+  lists what is missing.
 - Verification is still broken by the environment after the workarounds above, for every story.

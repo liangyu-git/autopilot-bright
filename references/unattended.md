@@ -15,6 +15,7 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 | `gh api ... -X POST/PATCH/PUT` for something `gh` has a command for | `gh pr comment`, `gh pr edit`, `gh pr ready` |
 | `gh pr create` without a base | `gh pr create --draft --base <base> --head <task branch> --title '...' --body-file <file>` |
 | text in double quotes: the shell runs `` ` `` and `$` in it | for `tickets.py`: `--stdin <<'END_OF_TEXT'` (rules, "Names used below"); a pull request's title: single quotes, and `’` for an apostrophe |
+| `git rebase origin/<base>` after a fetch | `sh {scripts}/run task.py rebase <slug>`: it knows the run's own base |
 | `gh pr checks <n> --watch` | `sh {scripts}/run checks.py <n>` in the background (rules §5) |
 | a commit message that mentions merge or deploy commands | describe them in words: the guard reads heredocs too |
 | a PR body passed inline | write it to a file with the file tool, then `--body-file <file>` |
@@ -22,9 +23,8 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 
 ## Never
 
-- `gh pr merge` during a run: only after the user's yes to the merge question, or as `merge.policy`
-  `after-ci` allows (rules §6). A merge through the API, a push to the base branch, a deploy command:
-  never. No permission rule covers any of them, so they ask.
+- A merge other than rules §6 allows, a merge through the API, a push to the base branch, a deploy command. No
+  permission rule covers any of them, so they ask.
 - Wrapping a push or a merge in a script so a guard cannot see it. A guard that is bypassed is
   worse than one that asks.
 - Changing the repository's hooks or permission settings to make a run pass.
