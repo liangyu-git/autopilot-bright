@@ -134,6 +134,8 @@ The plane speaks English and Chinese; reports and messages come in the language 
 
 ## Update and remove
 
+New versions can come by themselves: type `/plugin`, open **Marketplaces**, choose `autopilot-bright`, then **Turn on auto-update**. Otherwise a run tells you when one is out, and you update by hand.
+
 In a terminal:
 
 ```

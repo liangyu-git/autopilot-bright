@@ -134,6 +134,8 @@ claude
 
 ## 更新与卸载
 
+想自动更新：输入 `/plugin`，到 **Marketplaces** 选 `autopilot-bright`，再选 **Turn on auto-update**。没开的话，有新版本时 autopilot 会在开始工作时提醒你，再自己手动更新。
+
 在终端中输入：
 
 ```

@@ -134,6 +134,8 @@ claude
 
 ## 更新與移除
 
+想自動更新：輸入 `/plugin`，到 **Marketplaces** 選 `autopilot-bright`，再選 **Turn on auto-update**。沒開的話，有新版本時 autopilot 會在開始工作時提醒你，再自己手動更新。
+
 在終端機輸入：
 
 ```
