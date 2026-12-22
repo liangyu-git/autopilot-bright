@@ -42,9 +42,14 @@ def cmd_start(a, profile, root):
     base = a.base or profile.get("base_branch") or "main"
     branch = a.branch or branch_name(profile, a.slug, a.kind, a.id)
     path = worktree_dir(profile, root) / a.slug
+    from doctor import preflight
+    stop, know = preflight(root, dict(profile, base_branch=base))
     if path.exists():
-        emit({"path": str(path), "branch": branch, "base": base, "resumed": True})
+        # The work so far is there: say what is wrong, and let the run go as far as it can.
+        emit({"path": str(path), "branch": branch, "base": base, "resumed": True, "tell_the_user": stop + know})
         return
+    if stop:
+        raise SystemExit("autopilot did not start; nothing was changed.\n- " + "\n- ".join(stop + know))
     path.parent.mkdir(parents=True, exist_ok=True)
     git("fetch", "-q", "origin", base, cwd=root)
     local = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
@@ -67,7 +72,7 @@ def cmd_start(a, profile, root):
                            stderr=subprocess.STDOUT, universal_newlines=True)
         setup.append({"run": cmd, "ok": p.returncode == 0, "tail": p.stdout[-800:]})
     emit({"path": str(path), "branch": branch, "base": base, "resumed": bool(local or remote),
-          "setup": setup})
+          "setup": setup, "tell_the_user": know})
 
 
 def unpushed(path):

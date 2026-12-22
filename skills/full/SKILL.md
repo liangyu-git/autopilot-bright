@@ -11,8 +11,8 @@ Read `{refs}/rules.md` first, then
 `{refs}/team.md`, `{refs}/unattended.md` and `{refs}/review.md`. Follow them the whole way.
 Prefix every message with the role speaking (`📋 Iris: ...`).
 
-**State lives on disk.** After every stage: commit the run folder, push, and
-`tickets.py stage <name> --next "<the next concrete step>"` (rules §2). When the session restarts or the context was compacted, find the run
+**State lives on disk.** After every stage:
+`tickets.py stage <name> --next "<the next concrete step>"`, commit the run folder, push (rules §2). When the session restarts or the context was compacted, find the run
 (`sh {scripts}/run task.py list`, then `tickets.py show` in its worktree) and continue from its
 stage. Never redo a finished stage.
 

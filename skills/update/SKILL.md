@@ -26,4 +26,4 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
    one `--set key=<JSON>` per change (`--from defaults` when the user wants to start over), then
    `sh {scripts}/run config.py permissions --apply` when `.claude/settings.local.json` holds
    autopilot's rules, so that they match this version. Run `sh {scripts}/run rehearse.py` and
-   report the result.
+   report the result, then `sh {scripts}/run doctor.py --remember`.

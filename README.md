@@ -35,6 +35,14 @@ of four questions, each with a recommended answer:
 3. the default team, or your own names;
 4. whether to add the narrow permission rules that let runs go without prompts.
 
+Then it checks the machine and offers to fix what is missing: the commit email, a GitHub account
+that can write here, a tool your tests need. It ends when runs can go, or says what is left.
+
+Things change later. Every run first checks, in a few seconds, what it depends on. When a run
+cannot work (no network, the base branch is gone), it says why and how to fix it before it makes
+anything. When something only looks different since `init` (another commit email, a new hook,
+new test commands), it tells you once and carries on.
+
 ## Use
 
 | Command | What you get |

@@ -13,6 +13,10 @@ win over this file wherever they differ.
 - **When a plugin script does not run** (refused, uv missing, an error it does not explain), stop
   and report it. Never do its work by hand: without `task.py start` there is no task worktree,
   and a branch or an edit would land in the user's own checkout.
+- **`tell_the_user`** in what `task.py start` prints lists what changed in the environment since
+  init, or what will be missing later. Say each one to the user at once, in plain words with its
+  fix, and carry on: they may still be at the computer. Repeat what is still open in the report.
+  When `start` refuses, its message is the report: what is wrong and the fix, no error dump.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout is never touched.
 - **The run** is the folder `tickets.py new` printed, inside the task worktree.
@@ -40,8 +44,9 @@ The user started the run and walked away. From here to the pull request link:
 
 Every document and record lives in files, so the conversation never has to carry them:
 
-- After each stage, and after each story: commit the run folder, push, and
-  `sh {scripts}/run tickets.py stage <stage> --next "<the next concrete step>"`. The next step
+- After each stage, and after each story:
+  `sh {scripts}/run tickets.py stage <stage> --next "<the next concrete step>"`, then commit the
+  run folder and push. The next step
   is written for someone who remembers nothing: "Build E01-S03 (stories/E01-S03-...md)", not
   "continue".
 - Hold no file contents, diffs or logs in the conversation longer than the step that needs them.

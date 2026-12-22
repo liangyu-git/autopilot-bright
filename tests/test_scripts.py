@@ -209,6 +209,58 @@ class InitTest(unittest.TestCase):
             repo.close()
 
 
+class PreflightTest(unittest.TestCase):
+    """What changed after init is told in one sentence with its fix, before anything is made."""
+
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL, {"package.json": '{"scripts": {"test": "true"}}'})
+        self.repo.setup_profile()
+        self.repo.script("doctor.py", "--remember")
+
+    def tearDown(self):
+        self.repo.close()
+
+    def start(self, slug):
+        return self.repo.script("task.py", "start", slug, check=False)
+
+    def told(self, slug):
+        out = self.start(slug)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return " ".join(json.loads(out.stdout)["tell_the_user"])
+
+    def test_nothing_changed_says_nothing_new(self):
+        self.assertNotIn("changed since init", self.told("same"))
+
+    def test_changes_are_told_and_the_run_goes_on(self):
+        self.repo.git("config", "user.email", "other@example.com")
+        self.assertIn("The git email changed", self.told("email"))
+        self.assertIn("The git email changed", self.told("email"), "a resumed run is told too")
+        (self.repo.root / "package.json").write_text('{"scripts": {"test": "true", "lint": "true"}}')
+        self.assertIn("test commands or CI changed", self.told("checks"))
+        hook = self.repo.root / ".claude/hooks/ask.sh"
+        hook.parent.mkdir(parents=True)
+        hook.write_text("cat >/dev/null; exit 2\n")
+        (self.repo.root / ".claude/settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "sh %s" % hook}]}]}}))
+        self.assertIn("hooks changed since init and now stop", self.told("hooks"))
+
+    def test_what_makes_a_run_impossible_stops_it_before_anything_is_made(self):
+        self.repo.git("remote", "set-url", "origin", str(self.repo.root) + "-gone")
+        out = self.start("late")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("nothing was changed", out.stderr)
+        self.assertIn("Cannot reach origin", out.stderr)
+        self.assertNotIn("Traceback", out.stderr)
+        self.assertEqual(self.repo.git("branch", "--list", "*late*"), "")
+
+    def test_an_unknown_problem_is_one_sentence(self):
+        path = self.repo.root / ".git/autopilot/profile.json"
+        path.write_text("{ broken")
+        out = self.repo.script("config.py", "show", check=False)
+        self.assertNotIn("Traceback", out.stderr)
+        self.assertIn("/autopilot:", out.stderr)
+
+
 class ScanTest(unittest.TestCase):
     def setUp(self):
         self.repo = Repo(CONVENTIONAL, {

@@ -103,19 +103,40 @@ add `/<output_dir>/runs/` to `.git/info/exclude`.
 
 When the permissions option was chosen: `sh {scripts}/run config.py permissions --apply`.
 
-## 5. Rehearse and check
+## 5. Make the environment ready
 
 ```
 sh {scripts}/run rehearse.py
 sh {scripts}/run doctor.py
 ```
 
-For every `STOP` in the rehearsal: when the profile caused it (a commit format the hook wants
-differently, a base branch the hook requires), fix the profile, save, rehearse again. When a
-repository hook asks on a form that cannot be written more plainly, tell the user which step of a
-run will wait for a click and why; never change the repository's hooks. For every `fail` and
-`warn` in doctor, say the fix; the `email` one matters most in a public repository, where the
-address stays in the history for good.
+init ends with a machine that can run, not with a list of errors. For every `STOP` in the
+rehearsal: when the profile caused it (a commit format the hook wants differently, a base branch
+the hook requires), fix the profile, save, rehearse again. When a repository hook asks on a form
+that cannot be written more plainly, tell the user which step of a run will wait for a click and
+why; never change the repository's hooks.
+
+For what doctor finds, make one `AskUserQuestion` call (multi-select, every fix you can do
+yourself marked as recommended), then do the chosen ones. With nobody to answer, change nothing on
+the machine: list each finding with its fix in the report.
+
+- **identity, email**: the address to commit with. Offer the ones this repository's history
+  already uses for this person, and the GitHub noreply address of the account; set it with
+  `git config user.email <address>` for this repository only. In a public repository an address
+  stays in the history for good.
+- **github**: `gh auth switch --user <account>` when doctor names an account that can write (say
+  that this changes the active account for every repository on the machine). A sign-in needs the
+  user: ask them to type `! gh auth login` here, and wait.
+- **verify**: a tool that is missing: install it the way the project's README says, or change the
+  check to one that runs here (a container, a server).
+- **worktrees, origin, history, remote**: say what is wrong and offer the fix doctor names.
+
+Run doctor again until only things the user chose to leave are left, then keep the state, so
+that later runs can tell what changed:
+
+```
+sh {scripts}/run doctor.py --remember
+```
 
 ## 6. Report
 

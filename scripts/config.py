@@ -312,7 +312,11 @@ def main():
         if args.scope == "shared":
             print("commit it so the team gets it: git add %s" % path.relative_to(main_root()))
     elif args.cmd == "show":
-        emit(load_profile())
+        profile = load_profile(required=False)
+        if profile:
+            emit(profile)
+        else:
+            print("no profile: autopilot is not set up in this repository yet (/autopilot:init)")
     elif args.cmd == "get":
         value = get(load_profile(), args.key)
         print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))

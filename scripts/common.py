@@ -40,6 +40,22 @@ def icon_ok(icon):
     )
 
 
+def _plain_error(kind, error, trace):
+    """One sentence instead of a traceback; AUTOPILOT_DEBUG=1 shows the whole thing."""
+    if os.environ.get("AUTOPILOT_DEBUG") or issubclass(kind, KeyboardInterrupt):
+        sys.__excepthook__(kind, error, trace)
+        return
+    while trace.tb_next:
+        trace = trace.tb_next
+    print("autopilot hit a problem it does not know (%s: %s, %s line %d). Run /autopilot:doctor; if it "
+          "finds nothing, report it at https://github.com/liangyu-git/autopilot-bright/issues"
+          % (kind.__name__, error, os.path.basename(trace.tb_frame.f_code.co_filename), trace.tb_lineno),
+          file=sys.stderr)
+
+
+sys.excepthook = _plain_error
+
+
 def git(*args, cwd=None, check=True):
     try:
         p = subprocess.run(
