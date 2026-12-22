@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (TEAM, branch_prefixes, common_dir, emit, has_branches, icon_ok, join_teams, load_profile,  # noqa: E402
+from common import (TEAM, branch_prefixes, common_dir, emit, has_branches, icon_ok, in_the_way, join_teams, load_profile,  # noqa: E402
                     main_root, profile_paths, read_profile, save_profile, write_json)
 from rehearse import READ_ONLY, has_ours, split  # noqa: E402
 from scan import is_check  # noqa: E402
@@ -50,11 +50,6 @@ def plain_form(run):
     text = re.sub(r"^python -m pytest\b", "pytest", text)
     text = re.sub(r"^(npm|pnpm|yarn|bun) run ", r"\1 ", text)
     return re.sub(r" -t \.(?= |$)", "", text) if " unittest " in text else text
-
-
-def in_the_way(base, template, user):
-    """Whether the base branch leaves no room for the names: git makes no dev/x beside a branch dev."""
-    return template.replace("{user}", user).startswith(base + "/")
 
 
 def defaults(scan):

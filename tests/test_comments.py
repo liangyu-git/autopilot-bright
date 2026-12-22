@@ -11,6 +11,7 @@ from unittest import mock
 import helpers  # noqa: F401  (puts scripts/ on the path)
 
 import comments
+import scan
 
 
 def said(who, when, body, **more):
@@ -24,7 +25,7 @@ LINES = [said("ben", "2026-12-05", "Agreed", id=8, path="a.py", line=None, origi
 
 
 class CommentsTest(unittest.TestCase):
-    def ask(self, pr="12", reviews="[]", talk="[]", lines="[]"):
+    def ask(self, pr="12", reviews="[]", talk="[]", lines="[]", origin="git@github.com:o/r.git"):
         """(exit code or message, what was printed); an answer of None is an error of gh."""
         self.calls = []
 
@@ -34,7 +35,7 @@ class CommentsTest(unittest.TestCase):
             answer = lines if "/pulls/12/comments" in path else reviews if "/reviews" in path else talk
             return subprocess.CompletedProcess(args, int(answer is None), answer or "", "HTTP 404: Not Found")
         out = io.StringIO()
-        with mock.patch.object(comments.subprocess, "run", gh), mock.patch.object(sys, "argv", ["comments.py", pr]), \
+        with mock.patch.object(comments.subprocess, "run", gh), mock.patch.object(scan, "git", lambda *_, **__: origin), mock.patch.object(sys, "argv", ["comments.py", pr]), \
                 contextlib.redirect_stdout(out):
             try:
                 comments.main()
@@ -63,6 +64,15 @@ class CommentsTest(unittest.TestCase):
         for args in self.calls:
             self.assertEqual(args[args.index("--method") + 1], "GET")
             self.assertIn("--paginate", args)
+
+    def test_the_github_that_origin_names_is_asked(self):
+        for origin, host in (("git@github.com:o/r.git", "github.com"), ("git@github.com-work:o/r.git", "github.com"),
+                             ("ssh://git@ssh.github.com:443/o/r.git", "github.com"), ("https://ghe.corp.com/o/r.git", "ghe.corp.com"),
+                             ("git@ghe.corp.com:o/r.git", "ghe.corp.com"), ("ssh://git@ghe.corp.com:2222/o/r", "ghe.corp.com"),
+                             ("https://me:x@ghe.corp.com:8443/o/r", "ghe.corp.com"), ("/srv/r.git", None), ("", None)):
+            self.assertEqual(self.ask(origin=origin)[0], 0)
+            for args in self.calls:
+                self.assertEqual(args[args.index("--hostname") + 1] if "--hostname" in args else None, host, origin)
 
     def test_a_part_that_cannot_be_read_is_no_answer(self):
         code, printed = self.ask(reviews=json.dumps(REVIEWS), lines=None)
