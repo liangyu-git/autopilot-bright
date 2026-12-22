@@ -1,7 +1,7 @@
 ---
 id: E01-S01
 title: The right run, session, slug and folder
-status: in-progress
+status: review
 epic: E01
 depends: 
 ---
@@ -44,3 +44,11 @@ failing, then one commit per item.
 Every Python test class (`python3 -m unittest discover -s tests`, split per class in parallel); `claude plugin validate .`; `claude plugin test .` when hooks/flight changed.
 
 - 21 test classes pass on Python 3.12 and 3.8; `claude plugin validate` and `claude plugin test` (19) pass.
+
+## Review
+
+All ten findings were real and are fixed, each with a test that failed first: names that lose letters get a hash and
+a folder of another branch is refused; a pull request that went on elsewhere, a squash without GitHub, one with a solved conflict and a
+merged branch that is gone count as merged; `finish` ends the run; ending or refusing a run leaves no wrong strip;
+one run of several moves alone; a stopped rebase and a merged run on the same branch are told apart. Not told
+without GitHub: a squash that solved a conflict and whose branch has code after its records; it resumes, no work is lost.
