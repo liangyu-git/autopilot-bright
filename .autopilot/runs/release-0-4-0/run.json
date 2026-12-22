@@ -1,0 +1,40 @@
+{
+  "slug": "release-0-4-0",
+  "mode": "quick",
+  "request": "發布 0.4.0，然後本地端更新到最新",
+  "branch": "feature/release-0-4-0",
+  "base": "main",
+  "language": "zh-Hant",
+  "stage": "pr",
+  "pr": null,
+  "started_at": "2026-12-22T15:31:23+08:00",
+  "next": "Open the pull request, then CI on the final head",
+  "history": [
+    {
+      "at": "2026-12-22T15:31:23+08:00",
+      "stage": "setup",
+      "note": "run started"
+    },
+    {
+      "at": "2026-12-22T15:31:24+08:00",
+      "stage": "build",
+      "note": ""
+    },
+    {
+      "at": "2026-12-22T15:31:36+08:00",
+      "stage": "verify",
+      "note": ""
+    },
+    {
+      "at": "2026-12-22T15:34:18+08:00",
+      "stage": "review",
+      "note": ""
+    },
+    {
+      "at": "2026-12-22T15:35:07+08:00",
+      "stage": "pr",
+      "note": ""
+    }
+  ],
+  "updated_at": "2026-12-22T15:35:07+08:00"
+}
