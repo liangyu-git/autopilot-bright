@@ -18,6 +18,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from messages import say  # noqa: E402
+
 STOP_CAP = 40  # blocks per stage before the gate lets go; a stage change resets it
 
 
@@ -137,10 +140,10 @@ def pre_compact(event):
 def told(event):
     response = event.get("tool_response")
     text = response.get("stdout", "") if isinstance(response, dict) else str(response or "")
-    messages = json.loads(text[text.index("{"):text.rindex("}") + 1]).get("tell_the_user") or []
-    if messages:
-        print(json.dumps({"systemMessage": "autopilot carries on, but look at this:\n- "
-                          + "\n- ".join(messages)}, ensure_ascii=False))
+    started = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    if started.get("tell_the_user"):
+        lead = say("autopilot carries on, but look at this:", started.get("language"))
+        print(json.dumps({"systemMessage": "\n- ".join([lead] + started["tell_the_user"])}, ensure_ascii=False))
 
 
 SESSION = ""

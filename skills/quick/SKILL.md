@@ -17,7 +17,7 @@ architect decide when a question of theirs comes up.
 ## 1. Start
 
 - Pick a short kebab-case slug from the request.
-- `sh {scripts}/run task.py start <slug>` (add `--base <branch>` only when the request names
+- `sh {scripts}/run task.py start <slug> --language <the language the user writes in, e.g. en, zh-Hant, ja>` (add `--base <branch>` only when the request names
   one). Work only in the printed path from now on.
 - `cd <path>` as a command of its own, then
   `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: the request, verbatim)`,
