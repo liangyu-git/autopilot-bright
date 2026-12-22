@@ -1,6 +1,6 @@
 """Where autopilot stands in this repository: profile, team, task worktrees, runs, open PRs.
 
-    python3 status.py [--json]
+    sh run status.py [--json]
 """
 
 import argparse

@@ -1,6 +1,6 @@
 """Check that autopilot can run here unattended, and say how to fix what cannot.
 
-    python3 doctor.py [--json]
+    sh run doctor.py [--json]
 
 Each check is ok, warn or fail. Exit code 1 when any check fails.
 """
@@ -76,7 +76,7 @@ def checks(root):
     code, text = run([sys.executable, str(HERE / "rehearse.py"), "--repo", str(root)], cwd=root, timeout=600)
     last = text.splitlines()[-1] if text else ""
     add("unattended", "ok" if code == 0 else "warn", last or text[-200:],
-        "see python3 rehearse.py; init offers command forms or allow rules that avoid the stops")
+        "see sh run rehearse.py; init offers command forms or allow rules that avoid the stops")
     if git("status", "--porcelain", cwd=root, check=False):
         add("checkout", "ok", "your checkout has local changes; autopilot never touches it")
     return out

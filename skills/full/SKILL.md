@@ -12,7 +12,7 @@ Prefix every message with the role speaking (`📋 Iris: ...`).
 
 **State lives on disk.** After every stage: commit the run folder, push, and
 `tickets.py stage <name> --next "<the next concrete step>"` (rules §2). When the session restarts or the context was compacted, find the run
-(`python3 {scripts}/task.py list`, then `tickets.py show` in its worktree) and continue from its
+(`sh {scripts}/run task.py list`, then `tickets.py show` in its worktree) and continue from its
 stage. Never redo a finished stage.
 
 **Keep the conductor's context small.** The captain conducts; each story is built and each
@@ -26,8 +26,8 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 ## Stage 0: setup (captain)
 
-- Slug from the idea. `python3 {scripts}/task.py start <slug>`; work in the printed path.
-- `python3 {scripts}/tickets.py new --slug <slug> --mode full --request "<verbatim>" --branch <branch> --base <base>`
+- Slug from the idea. `sh {scripts}/run task.py start <slug>`; work in the printed path.
+- `sh {scripts}/run tickets.py new --slug <slug> --mode full --request "<verbatim>" --branch <branch> --base <base>`
 - Read the profile's `rules_files`; skim the repository's structure and its README.
 
 ## Stage 1: PRD (pm, advisor)
@@ -111,7 +111,7 @@ As `quick` step 9. When green: `gh pr ready <n>`, mark the PRD and every epic `d
 
 ## Stage 8: finish and report
 
-`python3 {scripts}/task.py finish <slug>`. Report in the user's language: the PR link, what was
+`sh {scripts}/run task.py finish <slug>`. Report in the user's language: the PR link, what was
 built (stories done, blocked, skipped), the decisions to review, verification and CI, then the
 merge question in its own paragraph.
 
@@ -120,7 +120,7 @@ merge question in its own paragraph.
 Input: the pull request (number or link) plus what changed: review comments on it, a decision
 the user overrode ("D-4 should be X"), a changed requirement.
 
-1. Resume: `python3 {scripts}/task.py start <slug>` (it reopens the branch), `git fetch` and
+1. Resume: `sh {scripts}/run task.py start <slug>` (it reopens the branch), `git fetch` and
    rebase onto the base when it moved.
 2. Collect the feedback: `gh pr view <n> --json reviews,comments,body` and the user's message.
 3. The owner of each point decides (team.md); an overridden decision is logged as a new decision

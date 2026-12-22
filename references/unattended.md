@@ -4,7 +4,7 @@ Repositories guard risky commands with Claude Code hooks: a push that might land
 branch, a merge, an API call that might write. A guard cannot always tell a safe command from a
 risky one, so it asks; with nobody at the computer, the run stops there until someone returns.
 Write commands so a guard can see they are safe. `init` rehearsed these forms against this
-repository's hooks (`python3 {scripts}/rehearse.py`); `doctor` repeats it.
+repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 
 | Instead of | Write |
 |---|---|

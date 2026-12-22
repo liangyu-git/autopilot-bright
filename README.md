@@ -10,7 +10,9 @@ will use against your repository's Claude Code hooks, so a run does not stop hal
 a click.
 
 One plugin, `autopilot` (its skills are `/autopilot:<name>`; the repository and marketplace are
-`autopilot-bright`), no other skills or frameworks to install. Python 3.8+ standard library only.
+`autopilot-bright`), no other skills or frameworks to install. Needs git,
+[gh](https://cli.github.com) and [uv](https://docs.astral.sh/uv); `init` offers to install uv, and uv
+brings Python when the machine has none.
 
 ## Install
 

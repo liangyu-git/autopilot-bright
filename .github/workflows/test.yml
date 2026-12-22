@@ -16,4 +16,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: pip install -q uv
       - run: python -m unittest discover -s tests -v

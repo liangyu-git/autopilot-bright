@@ -1,13 +1,13 @@
 """A run's records: its state, decisions, epics and stories, as plain files in the branch.
 
-    python3 tickets.py new --slug S --mode quick|full|fix --request TEXT [--branch B --base X]
-    python3 tickets.py stage [--run S] NAME --next "THE NEXT STEP" [--note TEXT] [--pr N]
-    python3 tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
-    python3 tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
-    python3 tickets.py mark [--run S] ID draft|ready|in-progress|review|done|blocked|skipped [--note N]
-    python3 tickets.py next [--run S]          the first ready story whose dependencies are done
-    python3 tickets.py show [--run S]          state, stories and counts, as JSON
-    python3 tickets.py runs                    every run in this checkout
+    sh run tickets.py new --slug S --mode quick|full|fix --request TEXT [--branch B --base X]
+    sh run tickets.py stage [--run S] NAME --next "THE NEXT STEP" [--note TEXT] [--pr N]
+    sh run tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
+    sh run tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
+    sh run tickets.py mark [--run S] ID draft|ready|in-progress|review|done|blocked|skipped [--note N]
+    sh run tickets.py next [--run S]          the first ready story whose dependencies are done
+    sh run tickets.py show [--run S]          state, stories and counts, as JSON
+    sh run tickets.py runs                    every run in this checkout
 
 Files live in <output_dir>/runs/<slug>/ of the current checkout (the task worktree), so they
 travel with the pull request: run.json, decisions.md, prd.md, epics/, stories/.

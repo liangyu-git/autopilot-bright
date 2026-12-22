@@ -1,7 +1,7 @@
 """Unattended rehearsal: run every command form autopilot will use through this repository's
 Claude Code PreToolUse hooks, and report which ones would stop for a person.
 
-    python3 rehearse.py [--repo DIR] [--json]
+    sh run rehearse.py [--repo DIR] [--json]
 
 Nothing runs but the hooks themselves: each gets the hook input a real Bash call would give it.
 A form that asks or is denied is shown with the hook's reason and the form to use instead.
@@ -28,7 +28,7 @@ def forms(profile, root):
     wt = str(Path(profile.get("worktree_dir") or (str(root) + "-autopilot")).expanduser() / "example")
     plugin = str(Path(__file__).resolve().parent)
     out = [
-        ("start a task", "python3 %s/task.py start example" % plugin),
+        ("start a task", "sh %s/run task.py start example" % plugin),
         ("commit", "cd %s && git add -A && git commit -q -F - <<'EOF'\n%s\nEOF" % (wt, commit_example(profile))),
         ("push the task branch", "cd %s && git push -q -u origin HEAD:%s" % (wt, branch)),
         ("push after a rebase", "cd %s && git push -q --force-with-lease origin HEAD:%s" % (wt, branch)),
@@ -42,8 +42,8 @@ def forms(profile, root):
         ("read checks", "gh pr checks 1"),
         ("mark ready", "gh pr ready 1"),
         ("comment on a pull request", "gh pr comment 1 --body-file /tmp/autopilot-comment.md"),
-        ("record a decision", "python3 %s/tickets.py decide --run example --by pm --text \"x\"" % plugin),
-        ("finish the task", "python3 %s/task.py finish example" % plugin),
+        ("record a decision", "sh %s/run tickets.py decide --run example --by pm --text \"x\"" % plugin),
+        ("finish the task", "sh %s/run task.py finish example" % plugin),
     ]
     for group in profile.get("verify") or []:
         cmd = group.get("run", "")

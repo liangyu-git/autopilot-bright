@@ -14,16 +14,22 @@ Use the scratchpad (or the system temp folder) for the scan and draft files, nev
 
 ## 1. Scan
 
-First check the tools: `python3 --version && git --version && gh auth status`. Without Python 3.8+
-nothing here works: say how to install it on this system and stop. Without a signed-in `gh`,
-carry on, but say in the report that no run can open a pull request until `gh auth login` is done.
+First the tools:
+
+- `sh {scripts}/run --which` finds [uv](https://docs.astral.sh/uv), which runs the plugin's
+  scripts and brings a Python when the machine has none. Nothing found: ask once, "autopilot runs
+  its scripts with uv. Install it?" Options: install it (Recommended): `sh {scripts}/run --setup`
+  runs uv's official installer for this user, no root / I install it myself: say how
+  (`brew install uv`, `winget install astral-sh.uv`, or the site) and stop here.
+- `gh auth status`: not signed in, carry on, but say in the report that no run can open a pull
+  request until `gh auth login` is done.
 
 ```
-python3 {scripts}/scan.py > <scratch>/autopilot-scan.json
-python3 {scripts}/config.py defaults --scan <scratch>/autopilot-scan.json > <scratch>/autopilot-profile.json
+sh {scripts}/run scan.py > <scratch>/autopilot-scan.json
+sh {scripts}/run config.py defaults --scan <scratch>/autopilot-scan.json > <scratch>/autopilot-profile.json
 ```
 
-When `python3 {scripts}/config.py show` already prints a profile, this is a re-run: start the
+When `sh {scripts}/run config.py show` already prints a profile, this is a re-run: start the
 draft from that profile instead of the defaults, and ask only what the user wants to change.
 
 Read every file in the scan's `rules_files` yourself. They may state rules the scan cannot
@@ -62,7 +68,7 @@ One `AskUserQuestion` call with these four questions (recommended option first, 
    Show the roster with `{refs}/team.md`'s roles.
 4. **Unattended permissions**: "Let runs go without permission prompts?" Options:
    - add autopilot's rules to `.claude/settings.local.json` (Recommended): show
-     `python3 {scripts}/config.py permissions` first; only reads, commits, pushes to the task
+     `sh {scripts}/run config.py permissions` first; only reads, commits, pushes to the task
      branches, pull request commands, the plugin's scripts and the verify commands, plus the
      task worktree folder; nothing that merges or deletes; the file stays out of git. It also
      sets the token saver (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) unless it was turned off;
@@ -86,20 +92,20 @@ Then, only as chosen:
 ## 4. Save
 
 ```
-python3 {scripts}/config.py write --scope local < <scratch>/autopilot-profile.json
+sh {scripts}/run config.py write --scope local < <scratch>/autopilot-profile.json
 ```
 
 (`--scope shared` when chosen; then tell the user to commit `.autopilot/profile.json`.) A
 refusal lists the problems: fix the draft and write again. When `commit_artifacts` is false,
 add `/<output_dir>/runs/` to `.git/info/exclude`.
 
-When the permissions option was chosen: `python3 {scripts}/config.py permissions --apply`.
+When the permissions option was chosen: `sh {scripts}/run config.py permissions --apply`.
 
 ## 5. Rehearse and check
 
 ```
-python3 {scripts}/rehearse.py
-python3 {scripts}/doctor.py
+sh {scripts}/run rehearse.py
+sh {scripts}/run doctor.py
 ```
 
 For every `STOP` in the rehearsal: when the profile caused it (a commit format the hook wants

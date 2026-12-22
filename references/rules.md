@@ -6,9 +6,9 @@ win over this file wherever they differ.
 ## Names used below
 
 - `{scripts}` and `{refs}` are the plugin's `scripts` and `references` folders; the skill that
-  sent you here gives their absolute paths. Run scripts as `python3 {scripts}/<name>.py` with the
+  sent you here gives their absolute paths. Run scripts as `sh {scripts}/run <name>.py` with the
   path written out.
-- **The profile** is what `python3 {scripts}/config.py show` prints. Read it once at the start.
+- **The profile** is what `sh {scripts}/run config.py show` prints. Read it once at the start.
   No profile: stop and tell the user to run `/autopilot:init`.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout is never touched.
@@ -22,7 +22,7 @@ The user started the run and walked away. From here to the pull request link:
 
 - **Ask nothing.** A question a step would put to the user goes to the role that owns that kind
   of decision (`{refs}/team.md`). That role decides, and the decision is logged:
-  `python3 {scripts}/tickets.py decide --by <role> --text "<decision>" --why "<why>" --instead "<what was not chosen>" [--review]`.
+  `sh {scripts}/run tickets.py decide --by <role> --text "<decision>" --why "<why>" --instead "<what was not chosen>" [--review]`.
   `--review` marks a decision a person should confirm (a business fact, a product call that is
   costly to undo, a change to shared code). The PR lists the decisions log.
 - **Write every command the way `{refs}/unattended.md` says**, so no repository hook stops the
@@ -38,7 +38,7 @@ The user started the run and walked away. From here to the pull request link:
 Every document and record lives in files, so the conversation never has to carry them:
 
 - After each stage, and after each story: commit the run folder, push, and
-  `python3 {scripts}/tickets.py stage <stage> --next "<the next concrete step>"`. The next step
+  `sh {scripts}/run tickets.py stage <stage> --next "<the next concrete step>"`. The next step
   is written for someone who remembers nothing: "Build E01-S03 (stories/E01-S03-...md)", not
   "continue".
 - Hold no file contents, diffs or logs in the conversation longer than the step that needs them.
@@ -106,7 +106,7 @@ know is not invented:
 
 ## 7. Leave no mess
 
-When the pull request is open and verified: `python3 {scripts}/task.py finish <slug>` (it
+When the pull request is open and verified: `sh {scripts}/run task.py finish <slug>` (it
 refuses while work is unpushed). Containers or caches the run started are stopped and removed by
 the repository's own commands.
 

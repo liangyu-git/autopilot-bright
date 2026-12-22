@@ -4,7 +4,7 @@
     "Stop": [
       {
         "hooks": [
-          {"type": "command", "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks.py\" stop", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py stop", "timeout": 15}
         ]
       }
     ],
@@ -12,14 +12,14 @@
       {
         "matcher": "compact",
         "hooks": [
-          {"type": "command", "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks.py\" after-compact", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py after-compact", "timeout": 15}
         ]
       }
     ],
     "PreCompact": [
       {
         "hooks": [
-          {"type": "command", "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks.py\" pre-compact", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py pre-compact", "timeout": 15}
         ]
       }
     ]

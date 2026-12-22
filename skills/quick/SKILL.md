@@ -16,9 +16,9 @@ architect decide when a question of theirs comes up.
 ## 1. Start
 
 - Pick a short kebab-case slug from the request.
-- `python3 {scripts}/task.py start <slug>` (add `--base <branch>` only when the request names
+- `sh {scripts}/run task.py start <slug>` (add `--base <branch>` only when the request names
   one). Work only in the printed path from now on.
-- `cd <path> && python3 {scripts}/tickets.py new --slug <slug> --mode quick --request "<the request, verbatim>" --branch <branch> --base <base>`
+- `cd <path> && sh {scripts}/run tickets.py new --slug <slug> --mode quick --request "<the request, verbatim>" --branch <branch> --base <base>`
 
 ## 2. Understand
 
@@ -40,7 +40,7 @@ choice with `tickets.py decide`.
 - Make the change; delete what it replaces. Comments say only why.
 - Add or update tests the way the neighbouring code is tested.
 - Update docs (rules §4). Commit as you go, one thing per commit, in the profile's format.
-- `python3 {scripts}/tickets.py stage build --next "Verify with every verify entry"`
+- `sh {scripts}/run tickets.py stage build --next "Verify with every verify entry"`
 
 ## 5. Verify
 
@@ -68,7 +68,7 @@ the commit SHA in the URL. Say what could not be captured and why.
 - Write the body from `{refs}/templates/pr-body.md` (quick: no Plan, no Bug sections) to a file
   with the file tool, then
   `cd <path> && gh pr create --draft --base <base> --head <branch> --title "<title><pr.title_suffix>" --body-file <file>`
-- `python3 {scripts}/tickets.py stage pr --pr <number> --next "Run CI on the final head of #<number>"`
+- `sh {scripts}/run tickets.py stage pr --pr <number> --next "Run CI on the final head of #<number>"`
 
 ## 9. CI on the final head
 
@@ -79,7 +79,7 @@ section (`gh pr edit <n> --body-file <file>`), `tickets.py stage done`.
 
 ## 10. Finish and report
 
-- `python3 {scripts}/task.py finish <slug>`
+- `sh {scripts}/run task.py finish <slug>`
 - Report in the user's language: the PR link, what changed, screenshots, the decisions (those
   marked for review first), verification and CI, anything not done. End with the merge question
   as its own paragraph, e.g. "Merge #12 into main?" Merging is the user's call

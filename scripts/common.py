@@ -41,13 +41,16 @@ def icon_ok(icon):
 
 
 def git(*args, cwd=None, check=True):
-    p = subprocess.run(
-        ["git", *args],
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=True,
-    )
+    try:
+        p = subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        )
+    except FileNotFoundError:
+        raise SystemExit("git is not installed, or the folder %s does not exist" % (cwd or "."))
     if check and p.returncode:
         raise SystemExit("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
     return p.stdout.strip() if p.returncode == 0 else ""

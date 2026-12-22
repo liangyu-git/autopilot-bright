@@ -1,6 +1,6 @@
 """Read how this repository works, so init asks only what it cannot tell.
 
-    python3 scan.py [--repo DIR] [--no-network]
+    sh run scan.py [--repo DIR] [--no-network]
 
 Prints JSON: each finding has a value, a confidence (high, medium, low) and the evidence it
 came from. Nothing is written. `--no-network` skips the GitHub calls (gh).

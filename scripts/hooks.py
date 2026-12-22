@@ -1,9 +1,9 @@
 """The plugin's Claude Code hooks. They read the hook input on stdin.
 
-    python3 hooks.py stop           Stop: keep the session that started a run going until it
+    sh run hooks.py stop           Stop: keep the session that started a run going until it
                                     is done or stopped (the way /goal does, without a model call)
-    python3 hooks.py after-compact  SessionStart (compact): tell the session where its run was
-    python3 hooks.py pre-compact    PreCompact: say what the summary must keep
+    sh run hooks.py after-compact  SessionStart (compact): tell the session where its run was
+    sh run hooks.py pre-compact    PreCompact: say what the summary must keep
 
 Every hook exits 0 at once outside a git repository or when no run is open, so the plugin costs
 nothing in sessions that do not use it. A hook that fails lets Claude go on: it never blocks
@@ -99,7 +99,7 @@ def stop(event):
             "autopilot run `{slug}` ({mode}) is not finished: it is at stage `{stage}`. "
             "Next: {next} Run folder: {run}. Keep going without asking the user. "
             "If a hard stop in the rules applies, record it first with "
-            "`python3 <plugin>/scripts/tickets.py stage stopped --note \"<why>\"` "
+            "`sh <plugin>/scripts/run tickets.py stage stopped --note \"<why>\"` "
             "(in the task worktree {worktree}), then report."
         ).format(**{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")})
         print(json.dumps({"decision": "block", "reason": reason}))
@@ -114,7 +114,7 @@ def after_compact(event):
         lines.append(
             "You are conducting autopilot run `{slug}` ({mode}), stage `{stage}`. Next: {next} "
             "Its state is on disk: run folder {run}, task worktree {worktree}. Re-read the "
-            "skill's rules file and `python3 <plugin>/scripts/tickets.py show` in the worktree "
+            "skill's rules file and `sh <plugin>/scripts/run tickets.py show` in the worktree "
             "before the next step; do not redo finished stages.".format(
                 **{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")}))
     if lines:

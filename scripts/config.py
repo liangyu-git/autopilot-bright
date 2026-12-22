@@ -1,11 +1,11 @@
 """The autopilot profile of a repository: what init decided, read by every mode.
 
-    python3 config.py defaults --scan scan.json     a recommended profile from a scan
-    python3 config.py write --scope local|shared    validate stdin JSON and save it
-    python3 config.py show                          the profile in effect, merged
-    python3 config.py get <dotted.key>              one value
-    python3 config.py validate                      problems, exit 1 if any
-    python3 config.py permissions [--apply]         the allow rules unattended runs need and the
+    sh run config.py defaults --scan scan.json     a recommended profile from a scan
+    sh run config.py write --scope local|shared    validate stdin JSON and save it
+    sh run config.py show                          the profile in effect, merged
+    sh run config.py get <dotted.key>              one value
+    sh run config.py validate                      problems, exit 1 if any
+    sh run config.py permissions [--apply]         the allow rules unattended runs need and the
                                                      token saver's setting; --apply merges them into
                                                      .claude/settings.local.json
 
@@ -181,21 +181,27 @@ def permission_rules(p, plugin_scripts):
     for prefix in prefixes:
         for form in ("git push -q -u origin HEAD:", "git push -q origin HEAD:",
                      "git push -q --force-with-lease origin HEAD:"):
-            allow.append("Bash(%s%s:*)" % (form, prefix))
+            # "*" and not ":*": the latter only matches at a word boundary, never inside a name.
+            allow.append("Bash(%s%s*)" % (form, prefix))
     allow += ["Bash(gh pr %s:*)" % c for c in ("view", "list", "checks", "diff", "create", "ready", "comment", "edit")]
     allow += ["Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh auth status:*)"]
-    allow.append("Bash(python3 %s/:*)" % plugin_scripts)
+    # An installed plugin lives in a folder per version; the rule must outlive an update.
+    scripts = re.sub(r"(/plugins/cache/[^/]+/[^/]+)/[^/]+/scripts$", r"\1/*/scripts", str(plugin_scripts))
+    allow.append("Bash(sh %s/run *)" % scripts)
     for group in p.get("verify") or []:
         if group.get("run"):
             allow.append("Bash(%s:*)" % group["run"])
     if (p.get("ci") or {}).get("command"):
         allow.append("Bash(%s:*)" % p["ci"]["command"])
     folder = str(Path(p.get("worktree_dir") or "~/autopilot-worktrees").expanduser())
+    allow.append("Edit(/%s/**)" % folder)  # "//" starts an absolute path; covers new files too
     env = {}
     pct = (p.get("token_saver") or {}).get("compact_at_percent", 0)
     if pct:
         env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = str(pct)
-    return {"additionalDirectories": [folder], "allow": allow, "env": env}
+    # A push that also names the base branch asks, whatever the rules above allow.
+    ask = ["Bash(git push *:%s*)" % (p.get("base_branch") or "main")]
+    return {"additionalDirectories": [folder], "allow": allow, "ask": ask, "env": env}
 
 
 def apply_permissions(rules, root):
@@ -209,7 +215,10 @@ def apply_permissions(rules, root):
                              "takes no comments or trailing commas), then run this again" % (path, e))
     perms = data.setdefault("permissions", {})
     added = 0
-    for key in ("additionalDirectories", "allow"):
+    # Rules of releases before 0.2.5, which never matched.
+    perms["allow"] = [r for r in perms.get("allow", [])
+                      if not re.match(r"Bash\((python3 \S*/scripts/|git push -q .*HEAD:\S+):\*\)$", r)]
+    for key in ("additionalDirectories", "allow", "ask"):
         current = perms.setdefault(key, [])
         for rule in rules[key]:
             if rule not in current:

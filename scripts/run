@@ -1,0 +1,58 @@
+#!/bin/sh
+# Run one of the plugin's scripts with uv, which brings its own Python when the machine has none.
+#
+#   sh run task.py start login      run a script
+#   sh run -q hooks.py stop         the same, but do nothing when uv is missing (hooks)
+#   sh run --which                  print the uv that is used, exit 1 when there is none
+#   sh run --setup                  install uv for this user with its official installer, and a
+#                                   Python when there is none (the caller has the user's consent)
+
+here=$(cd "$(dirname "$0")" && pwd)
+
+find_uv() {
+  # The installer's folder is often not on the PATH of the session that is already open.
+  for uv in "$(command -v uv 2>/dev/null)" "${XDG_BIN_HOME:-$HOME/.local/bin}/uv" \
+            "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv" /opt/homebrew/bin/uv /usr/local/bin/uv; do
+    [ -n "$uv" ] && [ -x "$uv" ] && return 0
+  done
+  return 1
+}
+
+# The repository's own uv settings, project and .python-version do not apply to the plugin.
+run_uv() { "$uv" run --quiet --no-project --no-config --python '>=3.8' python "$@"; }
+
+setup() {
+  if ! find_uv; then
+    url=https://astral.sh/uv/install.sh
+    installer=$(mktemp) || return 1
+    if command -v curl >/dev/null 2>&1; then curl -LsSf "$url" -o "$installer"
+    elif command -v wget >/dev/null 2>&1; then wget -qO "$installer" "$url"
+    else echo "autopilot: install curl or wget first, or uv itself: https://docs.astral.sh/uv" >&2; return 1
+    fi && UV_NO_MODIFY_PATH=1 sh "$installer" >&2
+    code=$?
+    rm -f "$installer"
+    if [ $code -ne 0 ] || ! find_uv; then
+      echo "autopilot: uv was not installed; see https://docs.astral.sh/uv" >&2; return 1
+    fi
+  fi
+  run_uv -c 'import sys; print("Python", sys.version.split()[0])' >&2 && echo "$uv"
+}
+
+quiet=
+case ${1:-} in
+  --setup) setup; exit $? ;;
+  --which) find_uv && echo "$uv" && exit 0; exit 1 ;;
+  -q) quiet=1; shift ;;
+esac
+case ${1:-} in
+  ""|-*) echo "usage: sh run [-q] <script>.py [arguments] | --which | --setup" >&2; exit 2 ;;
+esac
+script=$1
+shift
+if ! find_uv; then
+  [ -n "$quiet" ] && exit 0
+  echo "autopilot: uv is not installed. Install it for this user (no root): sh $here/run --setup" >&2
+  exit 127
+fi
+export PYTHONDONTWRITEBYTECODE=1
+run_uv "$here/$script" "$@"

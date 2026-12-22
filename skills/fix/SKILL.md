@@ -42,8 +42,8 @@ the profile values it needs, and its bugs.
 
 ## 3. Fix one bug
 
-1. `python3 {scripts}/task.py start fix-<id> --kind fix --id <id>`; work in the printed path.
-   `python3 {scripts}/tickets.py new --slug fix-<id> --mode fix --request "<bug title and link>" --branch <branch> --base <base>`
+1. `sh {scripts}/run task.py start fix-<id> --kind fix --id <id>`; work in the printed path.
+   `sh {scripts}/run tickets.py new --slug fix-<id> --mode fix --request "<bug title and link>" --branch <branch> --base <base>`
 2. **Reproduce** (QA): write a test that fails because of the bug, in the style of the
    neighbouring tests. When no test can reach it (pure layout, an external service), write the
    exact reproduction steps and the check that shows it, and say so in the PR. Cannot reproduce:

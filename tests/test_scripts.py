@@ -5,6 +5,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -151,6 +152,41 @@ class ScanPartsTest(unittest.TestCase):
             self.assertEqual(path.read_text(), "{ // mine\n}")
         finally:
             repo.close()
+
+
+class LauncherTest(unittest.TestCase):
+    def run_it(self, *args, **kw):
+        return subprocess.run(["sh", str(SCRIPTS / "run"), *args], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True, input="{}", **kw)
+
+    @unittest.skipIf(any(os.path.exists(p) for p in ("/opt/homebrew/bin/uv", "/usr/local/bin/uv")),
+                     "uv is installed for the whole machine")
+    def test_without_uv_hooks_stay_silent_and_commands_say_what_to_do(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = {"PATH": "/usr/bin:/bin", "HOME": home}
+            hook = self.run_it("-q", "hooks.py", "stop", env=env)
+            self.assertEqual((hook.returncode, hook.stdout, hook.stderr), (0, "", ""))
+            out = self.run_it("status.py", env=env)
+            self.assertEqual(out.returncode, 127)
+            self.assertIn("run --setup", out.stderr)
+
+    @unittest.skipUnless(shutil.which("uv"), "needs uv")
+    def test_the_repositorys_own_uv_project_does_not_matter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1"\nrequires-python = "==3.1"\n')
+            (Path(tmp) / ".python-version").write_text("3.1\n")
+            out = self.run_it("config.py", "--help", cwd=tmp)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(sorted(os.listdir(tmp)), [".python-version", "pyproject.toml"])
+
+
+class PermissionRulesTest(unittest.TestCase):
+    def test_rules_match_inside_a_word_and_outlive_an_update(self):
+        profile = config.defaults({"repo": {"user": "ana"}})
+        rules = config.permission_rules(profile, "/h/.claude/plugins/cache/m/autopilot/0.2.5/scripts")
+        self.assertIn("Bash(git push -q origin HEAD:dev/ana/autopilot-*)", rules["allow"])
+        self.assertIn("Bash(sh /h/.claude/plugins/cache/m/autopilot/*/scripts/run *)", rules["allow"])
+        self.assertIn("Bash(git push *:main*)", rules["ask"])
 
 
 class ScanTest(unittest.TestCase):

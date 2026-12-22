@@ -1,9 +1,9 @@
 """A task's own worktree, so the user's checkout is never touched and runs can go in parallel.
 
-    python3 task.py start <slug> [--kind feat|fix] [--id N] [--base B] [--branch NAME]
-    python3 task.py finish <slug> [--force] [--delete-branch]
-    python3 task.py list
-    python3 task.py path <slug>
+    sh run task.py start <slug> [--kind feat|fix] [--id N] [--base B] [--branch NAME]
+    sh run task.py finish <slug> [--force] [--delete-branch]
+    sh run task.py list
+    sh run task.py path <slug>
 
 start makes <worktree_dir>/<slug> on a new branch from origin/<base> (or on the branch when it
 already exists, to resume), copies the profile's untracked files (worktree_copy, e.g. .env)

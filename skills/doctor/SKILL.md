@@ -7,10 +7,10 @@ description: Checks that autopilot can run unattended in the current repository 
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
 
-1. Run `python3 {scripts}/doctor.py`.
-2. When `unattended` is not ok, run `python3 {scripts}/rehearse.py` and explain each `STOP`:
+1. Run `sh {scripts}/run doctor.py`.
+2. When `unattended` is not ok, run `sh {scripts}/run rehearse.py` and explain each `STOP`:
    which step of a run it would pause, which hook, and the fix (a profile change, a plainer
-   command form, an allow rule via `python3 {scripts}/config.py permissions --apply`, or "this
+   command form, an allow rule via `sh {scripts}/run config.py permissions --apply`, or "this
    step needs a person by the repository's design").
 3. Offer to make the fixes that change only autopilot's own files (the profile, the local
    permission rules). Never change the repository's hooks or shared settings.
