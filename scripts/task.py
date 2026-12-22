@@ -185,6 +185,35 @@ def prepare(profile, root, path):
     return setup
 
 
+def catch_up(root, path, branch):
+    """Bring in what others pushed to the task's branch: a later push would replace it."""
+    if current_branch(path) != branch or not git("symbolic-ref", "-q", "HEAD", cwd=path, check=False):
+        return  # in the middle of a rebase: that has to end first
+    if not git("ls-remote", "--heads", "origin", "refs/heads/" + branch, cwd=root, check=False):
+        return
+    fetch(root, "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch))
+    theirs = git("rev-parse", "refs/remotes/origin/" + branch, cwd=root)
+    if in_history(path, theirs, "HEAD"):
+        return
+    if in_history(path, "HEAD", theirs):
+        p = subprocess.run(["git", "merge", "-q", "--ff-only", theirs], cwd=str(path), stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, universal_newlines=True)
+        if p.returncode:
+            raise SystemExit("autopilot did not start: origin has new commits on %s, and changes in %s that are not "
+                             "committed are in their way. Commit those, then start again.\n%s"
+                             % (branch, path, p.stdout.strip()))
+        return
+    # Rewritten here and not pushed yet (a rebase onto the base): what origin has was ours, or is here as a copy.
+    if theirs in git("reflog", "show", "--format=%H", "refs/heads/" + branch, "--", cwd=root, check=False).split():
+        return
+    new = git("rev-list", "HEAD.." + theirs, cwd=path).split()
+    if git("cherry", "HEAD", theirs, cwd=path, check=False).count("- ") == len(new):
+        return
+    raise SystemExit("autopilot did not start: %s went on in two places. Only origin has:\n%s\nNothing is lost. Put them "
+                     "together in %s: git rebase origin/%s, then start again."
+                     % (branch, git("log", "--format=- %s (%an)", "-10", "HEAD.." + theirs, cwd=path), path, branch))
+
+
 def add_worktree(root, path, branch, base):
     """Make the task's folder. Returns whether the branch was there already."""
     git("worktree", "prune", cwd=root)  # a folder that was deleted by hand still holds its branch
@@ -224,6 +253,8 @@ def cmd_start(a, profile, root):
     with locked(common_dir(root) / "autopilot" / "start"):
         exclude_runs(profile, root)  # with a shared profile nobody ran config.py write in this clone
         resumed = is_there or add_worktree(root, path, branch, base)
+    if not stop:
+        catch_up(root, path, branch)
     records, kept = run_folders(profile, root, path, a.slug)
     if kept.is_dir() and not records.exists():
         shutil.copytree(kept, records)  # feedback on an earlier run starts from its documents
