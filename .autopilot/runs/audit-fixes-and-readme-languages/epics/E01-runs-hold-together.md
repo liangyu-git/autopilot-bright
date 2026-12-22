@@ -1,7 +1,7 @@
 ---
 id: E01
 title: Runs hold together
-status: draft
+status: done
 ---
 
 # E01 Runs hold together

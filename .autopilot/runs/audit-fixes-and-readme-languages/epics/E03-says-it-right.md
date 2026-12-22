@@ -1,7 +1,7 @@
 ---
 id: E03
 title: Says it right
-status: draft
+status: done
 ---
 
 # E03 Says it right
