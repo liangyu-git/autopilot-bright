@@ -144,6 +144,8 @@ claude plugin update autopilot@autopilot-bright
 claude plugin uninstall autopilot@autopilot-bright
 ```
 
+`init` 在各项目的 `.claude/settings.local.json` 中添加的设置（权限规则和 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`）会保留；不需要的话，自己删掉那几行就好。
+
 ## 更多
 
 - [工作原理](reference.md)（英文）：团队成员、文件放在哪里、所有设置，以及它如何在无人值守时工作、节省 token。

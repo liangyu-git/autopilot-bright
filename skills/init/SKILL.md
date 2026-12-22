@@ -94,7 +94,7 @@ One `AskUserQuestion` call with these four questions (recommended option first, 
    - add autopilot's rules to `.claude/settings.local.json` (Recommended): show
      `sh {scripts}/run config.py permissions` first; only reads, commits, pushes to the task
      branches, pull request commands, the plugin's scripts and the verify commands, plus the
-     task worktree folder; nothing that merges or deletes; the file stays out of git. It also
+     task worktree folder; nothing that merges or throws work away; the file stays out of git. It also
      sets the token saver (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) unless it was turned off;
    - I run Claude in auto mode or accept the prompts myself;
    - skip.

@@ -144,6 +144,8 @@ Start Claude Code again, then type `/autopilot:update` in each project. To remov
 claude plugin uninstall autopilot@autopilot-bright
 ```
 
+What `init` added to `.claude/settings.local.json` in a project (permission rules and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) stays there; delete those lines if you do not want them any more.
+
 ## More
 
 - [How it works](docs/reference.md): the team, where things are kept, every setting, how runs stay unattended and spend fewer tokens.

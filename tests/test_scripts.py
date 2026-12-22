@@ -166,6 +166,13 @@ class PermissionRulesTest(unittest.TestCase):
         self.assertIn("Bash(git push *:main*)", rules["ask"])
         self.assertIn("Bash(gh run view:*)", rules["allow"])  # why a check failed
 
+    def test_nothing_is_allowed_that_merges_or_drops_work(self):
+        # Every worktree of a clone shares one stash; a restore throws edits away; a pattern for `gh api`
+        # also matches the same call with -X DELETE in the middle.
+        allow = " ".join(config.permission_rules(config.defaults({}), "/p/scripts")["allow"])
+        for words in ("git stash", "git restore", "git reset", "git clean", "gh api", "merge"):
+            self.assertNotIn(words, allow)
+
 
 class InitTest(unittest.TestCase):
     def test_init_needs_no_file_of_its_own(self):
@@ -361,6 +368,36 @@ class PermissionsTest(unittest.TestCase):
             self.assertEqual(data["env"]["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"], "50")
         finally:
             repo.close()
+
+    def saver_after(self, *steps, before=None):
+        """CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in the settings after `steps`: percentages saved, or "apply"."""
+        repo = Repo(CONVENTIONAL)
+        try:
+            repo.setup_profile()
+            path = repo.root / ".claude/settings.local.json"
+            path.parent.mkdir()
+            path.write_text(json.dumps({"env": dict({"MINE": "1"}, **({"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": before} if before else {})),
+                                        "permissions": {"allow": ["Bash(git stash:*)", "Bash(git stash list)"]}}))
+            for step in steps:
+                if step == "apply":
+                    repo.script("config.py", "permissions", "--apply")
+                else:
+                    repo.script("config.py", "write", "--from", "profile", "--set", "token_saver.compact_at_percent=%d" % step)
+            data = json.loads(path.read_text())
+            self.assertEqual(data["env"]["MINE"], "1")
+            if "apply" in steps:
+                self.assertEqual([r for r in data["permissions"]["allow"] if "stash" in r], ["Bash(git stash list)"])
+            return data["env"].get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE")
+        finally:
+            repo.close()
+
+    def test_the_token_saver_goes_when_it_is_turned_off(self):
+        self.assertIsNone(self.saver_after("apply", 0))
+        self.assertIsNone(self.saver_after(60, "apply", 0))
+        self.assertIsNone(self.saver_after(0, before="50"), "an earlier release set it without a note of it")
+
+    def test_a_value_the_user_set_stays(self):
+        self.assertEqual(self.saver_after(0, "apply", before="70"), "70")
 
 
 class HooksTest(unittest.TestCase):

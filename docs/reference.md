@@ -108,7 +108,7 @@ Things change later. Every run first checks, in a few seconds, what it depends o
 
 - Commands are written so a repository guard can see they are safe: pushes name their destination (`git push -q -u origin HEAD:<task branch>`), API reads are literal, pull request bodies come from files.
 - `init` and `doctor` run every command form through your repository's PreToolUse hooks and report the ones that would stop a run (`scripts/rehearse.py`).
-- Optional allow rules cover only reads, commits, pushes to autopilot's own branches, pull request commands, the plugin's scripts and your verify commands. Nothing that merges or deletes.
+- Optional allow rules cover only reads, commits, pushes to autopilot's own branches, pull request commands, the plugin's scripts and your verify commands. Nothing that merges, and nothing that throws your work away: the plugin's scripts remove only a task's own worktree, and only when its work is pushed.
 
 ## Staying on track, spending fewer tokens
 
