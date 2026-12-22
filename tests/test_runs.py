@@ -289,7 +289,8 @@ class MergedTest(RunTestCase):
     def test_a_merged_run_whose_records_stay_on_the_machine_and_whose_branch_is_gone(self):
         self.repo.setup_profile(commit_artifacts=False)
         path, branch = self.run_on("login")
-        self.repo.script("task.py", "finish", "login", "--delete-branch")
+        self.repo.script("task.py", "finish", "login")
+        self.repo.git("branch", "-D", branch)
         kept = self.repo.root / ".git/autopilot/runs"
         (kept / "login-2").mkdir()
         self.repo.git("push", "-q", "origin", ":" + branch)
