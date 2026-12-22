@@ -46,7 +46,9 @@ area (step 5 starts when every report is in; rules §2), at most three at a time
 starve the machine; bugs in one area run one after another in that area's subagent, each in its
 own worktree. Never let two subagents use one worktree. Give each subagent this file's steps 3
 and 4, the absolute paths of `{refs}/rules.md`, `{refs}/review.md` and `{refs}/unattended.md`,
-the profile values it needs, and its bugs.
+the profile values it needs, and its bugs. An area subagent goes as far as step 3.7 (from step 4: the
+comment on the pull request) and reports the pull requests; it never waits for CI (rules §2, "Inside
+a subagent"). Step 3.8 is yours, for each pull request as soon as the report is in.
 
 ## 3. Fix one bug
 
@@ -74,7 +76,8 @@ the profile values it needs, and its bugs.
    few words, in the profile's PR language, with the suffix, e.g.
    `Fix checkout total when a coupon is removed (autopilot)`.
    `gh pr create --draft --base <base> --head <branch> --title '...' --body-file <file>`
-8. **CI** as `quick` step 9, then `gh pr ready <n>`, `tickets.py stage done`, `cd <checkout>` (rules §7), `task.py finish fix-<id>`.
+8. **CI**, by the conductor: `cd <path>`, then as `quick` step 9 (several pull requests: start one wait for each,
+   then end the turn); then `cd <checkout>` (rules §7), `task.py finish fix-<id>`.
 
 ## 4. Address a review on a fix pull request
 
@@ -83,7 +86,7 @@ the profile values it needs, and its bugs.
 2. Read every review and comment: `gh pr view <n> --json reviews,comments` and
    `gh pr diff <n>`. Each point: fix it, or answer why not (the owner decides, logged).
 3. Verify, review the new commits, push, then one `gh pr comment <n> --body-file <file>` listing
-   each point and what was done. Never resolve or dismiss a review yourself. CI again.
+   each point and what was done. Never resolve or dismiss a review yourself. CI again (step 3.8).
 
 ## 5. Report
 

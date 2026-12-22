@@ -83,9 +83,9 @@ the commit SHA in the URL. Say what could not be captured and why.
 ## 9. CI on the final head
 
 Only after every commit is in. Run `ci.command` when set; when `ci.wait_for_checks`, wait with
-`sh {scripts}/run checks.py <n>` in the background (rules §5). On a failure caused by the branch: fix, push, check again
-(at most three rounds, then report). When green: `gh pr ready <n>`, update the Verification
-section (`gh pr edit <n> --body-file <file>`), `tickets.py stage done`. Commit nothing after a
+`sh {scripts}/run checks.py <n>` in the background; the table in rules §5 says what to do for each way
+it ends. However it ends, write the result into the pull request's Verification section
+(`gh pr edit <n> --body-file <file>`). Green, or no CI to wait for: `gh pr ready <n>`, `tickets.py stage done`. Commit nothing after a
 green CI: the version a person merges must be the version that was tested.
 
 ## 10. Finish and report
