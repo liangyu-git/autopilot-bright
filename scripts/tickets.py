@@ -210,8 +210,8 @@ def take_up(path):
     marker = marker_path(state["slug"])
     is_open = marker.is_file()
     furnish(path)
-    # Records say `pr` when the run went on to its end: nothing is committed after CI.
-    if state["stage"] in ("done", "stopped") or (not is_open and state["stage"] in ("pr", "ci")):
+    # What was committed last says little about a run that has its pull request: nothing is committed after CI.
+    if state["stage"] in ("done", "stopped") or (not is_open and (state.get("pr") or state["stage"] in ("pr", "ci"))):
         before = next((h["stage"] for h in reversed(state["history"]) if h["stage"] not in ("done", "stopped")), "setup")
         state["history"].append({"at": now(), "stage": "change", "note": "taken up again"})
         state["next"] = ("Taken up again: it was at stage %s%s. Do what the user asks for now, or go on from there."

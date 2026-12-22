@@ -268,6 +268,37 @@ class TakenUpTest(LifeTestCase):
         self.assertEqual(self.start("login")["stage"], "change")
         self.assertEqual(json.loads(self.t("show", cwd=path))["pr"], 7)
 
+    def test_a_run_with_a_pull_request_is_a_change_whatever_was_committed_last(self):
+        path, branch = self.new(mode="full")
+        self.t("stage", "pr", "--pr", "7", "--next", "CI", cwd=path)
+        self.t("stage", "verify", "--next", "Verify the change", cwd=path)
+        self.assertEqual(self.start("login")["stage"], "verify", "open on this machine: it goes on")
+        self.grow(path, "a")
+        self.push(path, branch)
+        (self.state / "active/login.json").unlink()
+        started = self.start("login")
+        self.assertEqual(started["stage"], "change")
+        self.assertEqual(json.loads(self.t("show", cwd=path))["pr"], 7)
+
+    def test_a_run_keeps_the_base_it_was_made_for(self):
+        git = self.repo.git
+        git("push", "-q", "origin", "main:release", "main:other")
+        started = self.start("login", "--base", "release")
+        path, branch = Path(started["path"]), started["branch"]
+        self.t("new", "--slug", "login", "--mode", "fix", "--request", "x", "--branch", branch, "--base", "release", cwd=path)
+        self.assertEqual(self.start("login")["base"], "release")
+        self.assertEqual(self.start("login", "--base", "other")["base"], "other")
+        self.grow(path, "a")
+        self.push(path, branch)
+        self.t("stage", "done", cwd=path)
+        self.repo.script("task.py", "finish", "login")
+        self.assertEqual(self.start("login")["base"], "release", "from the branch")
+        self.repo.script("task.py", "finish", "login")
+        git("branch", "-q", "-D", branch)
+        git("update-ref", "-d", "refs/remotes/origin/" + branch)
+        self.assertEqual(self.start("login")["base"], "release", "from the branch on the remote")
+        self.assertEqual(self.start("fresh")["base"], "main")
+
     def test_an_open_run_keeps_its_stage(self):
         self.assertIsNone(self.start("fresh")["run"])
         path, branch = self.new()
