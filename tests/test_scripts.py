@@ -164,6 +164,7 @@ class PermissionRulesTest(unittest.TestCase):
         self.assertIn("Bash(git push -q origin HEAD:dev/ana/autopilot-*)", rules["allow"])
         self.assertIn("Bash(sh /h/.claude/plugins/cache/m/autopilot/*/scripts/run *)", rules["allow"])
         self.assertIn("Bash(git push *:main*)", rules["ask"])
+        self.assertIn("Bash(gh run view:*)", rules["allow"])  # why a check failed
 
 
 class InitTest(unittest.TestCase):

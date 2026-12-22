@@ -194,7 +194,7 @@ def permission_rules(p, plugin_scripts):
             # "*" and not ":*": the latter only matches at a word boundary, never inside a name.
             allow.append("Bash(%s%s*)" % (form, prefix))
     allow += ["Bash(gh pr %s:*)" % c for c in ("view", "list", "checks", "diff", "create", "ready", "comment", "edit")]
-    allow += ["Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh auth status:*)"]
+    allow += ["Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh run view:*)", "Bash(gh auth status:*)"]
     # An installed plugin lives in a folder per version; the rule must outlive an update.
     scripts = re.sub(r"(/plugins/cache/[^/]+/[^/]+)/[^/]+/scripts$", r"\1/*/scripts", str(plugin_scripts))
     allow.append("Bash(sh %s/run *)" % scripts)
