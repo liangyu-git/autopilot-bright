@@ -8,9 +8,13 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
 
-1. Tell the user the plugin itself updates with `/plugin update autopilot` (or
-   `claude plugin update autopilot@autopilot-bright`) and that Claude Code then needs a
-   restart. Skip this when they already did it.
+1. Tell the user how the plugin itself updates: in a terminal, these two lines (the first fetches the
+   list of versions, without it the second may find nothing new), then start Claude Code again and
+   give `/autopilot:update` there. Skip this when they already did it.
+   ```
+   claude plugin marketplace update autopilot-bright
+   claude plugin update autopilot@autopilot-bright
+   ```
 2. Compare the profile with the current defaults:
    ```
    sh {scripts}/run scan.py --save

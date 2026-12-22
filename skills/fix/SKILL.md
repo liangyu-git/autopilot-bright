@@ -63,8 +63,8 @@ a subagent"). Step 3.8 is yours, for each pull request as soon as the report is 
 3. **Root cause** (QA): the symptom is not the cause. Read the code path; use `git log -S` /
    `git blame` to find when it broke. Write the cause, with the file and line, into the run
    folder's `bug.md`; commit it; `tickets.py stage fix --stdin (next: Fix <the cause> in <file>)`.
-4. **Decide** only when the fix needs a choice: the owner decides (team.md) and logs it. Copy the
-   spec already words is used as worded.
+4. **Decide** only when the fix needs a choice: the owner decides (team.md) and logs it. Where
+   the bug report or its requirement gives the text to show, use that text word for word.
 5. **Fix** (dev): at the root cause; shared code may change when that is where the cause is
    (logged with `--review` for the architect). The failing test now passes; run the verify
    entries for the touched folders; commit in the profile's format (the conventional style uses
