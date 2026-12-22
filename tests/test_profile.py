@@ -77,6 +77,20 @@ class TeamProfileTest(ProfileCase):
         self.write("--from", "profile", "--scope", "shared", pr__draft=False)
         self.assertNotIn("user", self.read(self.shared))
 
+    def test_a_language_is_each_persons_own(self):
+        self.assertEqual(self.get("language"), "null")
+        self.write("--from", "profile", "--scope", "shared", language="zh-Hant", pr__draft=False)
+        self.assertNotIn("language", self.read(self.shared))
+        self.assertEqual(self.get("language"), "zh-Hant")
+        self.write("--from", "profile", "--scope", "local", icons="ascii")
+        self.write("--from", "defaults", "--scope", "shared")
+        self.assertEqual(self.get("language"), "zh-Hant", "it stays through every other change")
+        self.change(self.shared, lambda p: p.update(language="de"))
+        self.write("--from", "profile", language=None)
+        self.assertEqual(self.get("language"), "null", "nobody speaks for a teammate")
+        out = self.write("--from", "profile", check=False, language=["en"])
+        self.assertIn("language must be", out.stderr)
+
     def test_a_teammate_gets_a_name_of_their_own(self):
         self.change(self.shared, lambda p: p.update(user="alice"))  # as 0.3 saved it
         self.local.unlink()

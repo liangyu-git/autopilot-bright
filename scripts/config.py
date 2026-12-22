@@ -107,6 +107,8 @@ def defaults(scan):
     ci = (scan.get("ci") or {}).get("value") or {}
     return {
         "user": user,
+        # What to speak when a command comes without words of the user's. Their own, like the name: never the team's.
+        "language": None,
         "base_branch": base,
         "branch_template": branch,
         "fix_branch_template": fix_branch,
@@ -216,6 +218,8 @@ def problems(p):
     for group in p.get("verify") or []:
         if not group.get("run"):
             out.append("verify entry without run: %s" % group)
+    if p.get("language") is not None and not (isinstance(p["language"], str) and p["language"].strip()):
+        out.append('language must be a code such as "en" or "zh-Hant", or null')
     pct = (p.get("token_saver") or {}).get("compact_at_percent", 0)
     if not isinstance(pct, int) or not 0 <= pct <= 100:
         out.append("token_saver.compact_at_percent must be 0 (off) to 100")
@@ -496,6 +500,7 @@ def write_profile(source, scope, changes):
     paths = profile_paths()
     team = read_profile(paths["shared"])
     earlier = (team or {}).pop("user", None)  # of 0.3.2 and before: nobody's own, see user_name()
+    (team or {}).pop("language", None)
     beside = scope == "local" and team is not None
     scan = common_dir() / "autopilot" / "scan.json"
     known = from_scan() if scan.exists() else defaults({})
@@ -506,7 +511,8 @@ def write_profile(source, scope, changes):
         profile = from_scan()
     else:
         effective = load_profile()
-        profile = dict(whole_team(team if scope == "shared" and team is not None else effective), user=effective["user"])
+        profile = dict(whole_team(team if scope == "shared" and team is not None else effective), user=effective["user"],
+                       language=effective["language"])
         if not beside:  # what the team does not have yet is not this machine's to decide
             added = fill(profile, known)
     profile.pop("_scopes", None)
@@ -517,6 +523,9 @@ def write_profile(source, scope, changes):
     if found:
         raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
     before = read_profile(paths["local"]) or {}
+    language = profile.pop("language", None)
+    if language is None and not any(change.startswith("language=") for change in changes):
+        language = before.get("language")
     user = profile.pop("user", None)
     if source == "profile" and user == effective["user"]:
         user = None  # nobody chose it just now
@@ -532,6 +541,7 @@ def write_profile(source, scope, changes):
     is_chosen = source == "stdin" or any(change.startswith("user=") for change in changes)
     user = user if is_chosen and user else before.get("user") or user
     mine = dict(mine, user=user) if user else mine
+    mine = {key: value for key, value in dict(mine, language=language).items() if key != "language" or value}
     mine = chosen_team(mine, team)
     if team is not None:
         mine = {key: value for key, value in mine.items() if key == "user" or key not in team or team[key] != value}

@@ -7,14 +7,31 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 # Set up autopilot in this repository
 
 The goal: after this, the user can start `/autopilot:quick`, `:full` or `:fix` and walk
-away. Ask as little as possible: every question has a recommended answer first, and a user who
-accepts every recommendation answers one screen.
+away. Ask as little as possible: after the language, every question has a recommended answer first,
+and a user who accepts every recommendation answers one screen.
 
-`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`. Speak the user's language.
+`{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
 
-## 0. Welcome
+## 0. The language, before anything else
 
-The user may never have used this. Before the first command, one short message:
+`/autopilot:init` alone does not tell which language the user speaks. Write nothing to them until you
+know. The first of these that tells:
+
+1. words of their own: with the command, or earlier in this conversation;
+2. `language` in what `sh {scripts}/run -q config.py show` prints (nothing, "no profile" or null: not known);
+3. the language they set for Claude Code, when your instructions name one.
+
+None does: ask, with one `AskUserQuestion` and nothing before it. The question is
+"Which language do you want to use? 要使用哪一種語言？", with the options `English`, `繁體中文`, `简体中文` and
+`日本語`, each described in its own language and none recommended. "Other" takes any language: say so
+in the question's text (`한국어, Español, Français, Deutsch ...`). With nobody to answer: English.
+
+Everything from here on is in that language: the welcome, every question with its options, the table,
+the report and the guide at the end. Step 4 saves it. When the user writes in another one later, follow them.
+
+## 1. Welcome and scan
+
+The user may never have used this. Before the first command of the scan, one short message:
 
 - **where**: the project's name and folder, "I will set autopilot up here". This session's folder is
   not a git repository, is the home folder, or the user talks about another project: stop, and give
@@ -24,8 +41,6 @@ The user may never have used this. Before the first command, one short message:
 - **what stays theirs**: nothing is merged or deployed, and their own files stay as they are.
 
 On a re-run (a profile exists) skip the welcome.
-
-## 1. Scan
 
 Write each command on its own, with the paths written out: no variables, no `;` chains. That is
 what lets them run without a prompt. First the tools:
@@ -121,10 +136,11 @@ Then, only as chosen:
 ## 4. Save
 
 ```
-sh {scripts}/run config.py write --from defaults --set 'branch_template="feature/{slug}"' --set 'verify=[{"name": "tests", "cwd": ".", "run": "make test"}]'
+sh {scripts}/run config.py write --from defaults --set 'language="en"' --set 'branch_template="feature/{slug}"' --set 'verify=[{"name": "tests", "cwd": ".", "run": "make test"}]'
 ```
 
-One `--set key=<JSON>` for each value that differs from the defaults, none when nothing does. On a
+Always `--set 'language="<code>"'` with the language of step 0 (`en`, `zh-Hant`, `ja` ...): it stays on this machine,
+also with a shared profile. Then one `--set key=<JSON>` for each value that differs from the defaults. On a
 re-run use `--from profile`. (`--scope shared` when chosen; then tell the user to commit `.autopilot/profile.json`.) A
 refusal lists the problems: fix the draft and write again.
 
@@ -179,8 +195,9 @@ its own code block, filled in for this project, with nothing left for them to wo
    nothing was set up: that request, word for word. Otherwise a small, real example you noticed in
    this project (a missing test, a rough message), as `/autopilot:quick ...`, and say it is an example.
 3. **What they will see**, within about half a minute: a plane on a row above their status line, one
-   stop per story, and who is at work beside the moving word. They can leave the computer. On a laptop:
-   keep it awake (macOS: `caffeinate -i`).
+   stop per story, and who is at work beside the moving word. It shows in a terminal only. They can leave
+   the computer. On a laptop: keep it awake (macOS: `caffeinate -i`). No plane: the run goes on all the
+   same; to get it, quit, then `claude update` and `claude --continue` in this folder.
 4. **When they come back**: the report starts with what they need to do; often nothing but deciding on
    the merge. The plane stays until they have seen it and written something.
 
@@ -189,6 +206,7 @@ Then a short list to keep:
 - `/autopilot:quick <change>` one change · `/autopilot:full <idea>` an idea, planned and built story
   by story · `/autopilot:fix <issues, a label, a list>` one pull request per bug;
 - always start Claude in this project's folder; another project needs its own `/autopilot:init`;
-- to stop a run: Esc, then "stop the run"; to go on after an interruption: "continue";
+- to stop a run: Esc, then "stop the run"; to go on after an interruption: "continue", in a new terminal
+  after `claude --continue` in this folder;
 - `/autopilot:status` where things are, `/autopilot:doctor` when something stops, `/autopilot:init`
   again to change an answer; the plane: `flight.enabled` and `flight.motion` in the profile.
