@@ -63,6 +63,23 @@ class TextTest(unittest.TestCase):
         flight = json.loads((self.repo.root / ".git/autopilot/flights/s1.json").read_text(encoding="utf-8"))
         self.assertEqual([s["name"] for s in flight["view"]["stops"]], ["`Total` is $0", "Slow"])
 
+    def test_a_key_is_known_without_a_space_and_with_a_full_width_colon(self):
+        self.new()
+        self.tickets("decide --by pm", "text：用 `x`\nwhy:short\ninstead： 不做")
+        row = (self.run_folder / "decisions.md").read_text(encoding="utf-8").splitlines()[-1]
+        self.assertIn("| 用 `x` | short | 不做 | no |", row)
+
+    def test_a_key_given_twice_is_refused_not_guessed(self):
+        self.new()
+        p = self.repo.script("tickets.py", "decide", "--by", "pm", "--stdin", check=False,
+                             stdin="text: Two reasons\nwhy: the first\nwhy: the second\n")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("`why:` starts two lines", p.stderr)
+        p = self.repo.script("tickets.py", "decide", "--by", "pm", "--stdin",
+                             stdin="text: Two reasons\n why: a line of the text\nwhy: the real one\n")
+        row = (self.run_folder / "decisions.md").read_text(encoding="utf-8").splitlines()[-1]
+        self.assertIn("| Two reasons why: a line of the text | the real one |", row)
+
     def test_what_is_missing_or_unknown_is_said(self):
         p = self.repo.script("tickets.py", "new", "--slug", "notes", "--mode", "full", check=False)
         self.assertNotEqual(p.returncode, 0)
