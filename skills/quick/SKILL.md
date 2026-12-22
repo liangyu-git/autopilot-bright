@@ -20,7 +20,7 @@ architect decide when a question of theirs comes up.
 - `sh {scripts}/run task.py start <slug> --language <the language the user writes in, e.g. en, zh-Hant, ja>`, then
   `cd <path>` as a command of its own. Work only there from now on.
 - When its answer names a `run`: go on with that one (rules, "The run"). At stage `change`:
-  `sh {scripts}/run task.py rebase <slug>`, plan what is asked now or still open (step 3), then steps 4 to 10 on
+  `sh {scripts}/run task.py rebase`, plan what is asked now or still open (step 3), then steps 4 to 10 on
   the same pull request.
 - Otherwise
   `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: the request, verbatim)`
