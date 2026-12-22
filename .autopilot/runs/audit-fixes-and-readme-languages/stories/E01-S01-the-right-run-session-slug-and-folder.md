@@ -1,7 +1,7 @@
 ---
 id: E01-S01
 title: The right run, session, slug and folder
-status: ready
+status: in-progress
 epic: E01
 depends: 
 ---
@@ -14,11 +14,11 @@ A run is found, taken up, started and finished without a person helping.
 
 ## Acceptance criteria
 
-- [ ] R-1
-- [ ] R-2
-- [ ] R-3
-- [ ] R-4
-- [ ] R-5: each as the PRD says, each with a test that failed first
+- [x] R-1
+- [x] R-2
+- [x] R-3
+- [x] R-4
+- [x] R-5: each as the PRD says, each with a test that failed first
 
 ## Follows
 
@@ -26,6 +26,21 @@ scripts/tickets.py `run_dir`, `update_marker`; scripts/task.py; scripts/hooks.py
 
 ## Plan
 
+Tests first in `tests/test_runs.py` (the shared throwaway repository moved to `tests/helpers.py`), each seen
+failing, then one commit per item.
+
+## Result
+
+- R-1: `common.run_of_branch`, used by `tickets.py` and `status.py`. With no run made on the branch it refuses, also
+  when the checkout holds a single run: that one is a merged run of another branch. `new` fills the branch in.
+- R-2: `tickets.take_over` (start, stage, decide, add, mark) and `flight.adopt`; hook `where` on `compact|resume`.
+- R-3: `common.slug`. R-4: `task.merged`, by GitHub, then by git; a merge commit, a rebase and a squash are told
+  from a branch without a commit. R-5: `finish` refuses from inside; `start` prints `checkout`.
+- Also fixed: `status` and `task.py list` found no task when the worktree folder is reached through a link;
+  `finish` took a merged, deleted branch for unpushed work.
+
 ## Verification
 
 Every Python test class (`python3 -m unittest discover -s tests`, split per class in parallel); `claude plugin validate .`; `claude plugin test .` when hooks/flight changed.
+
+- 21 test classes pass on Python 3.12 and 3.8; `claude plugin validate` and `claude plugin test` (19) pass.
