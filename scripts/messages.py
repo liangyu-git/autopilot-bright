@@ -101,7 +101,6 @@ CHINESE = {
     "rebase onto the base": ("rebase 到基準分支", "rebase 到基准分支"),
     "open a draft pull request": ("開 pull request 草稿", "创建 pull request 草稿"),
     "read a pull request": ("讀取 pull request", "读取 pull request"),
-    "read review comments": ("讀取審查意見", "读取审查意见"),
     "wait for the checks": ("等待 CI 檢查", "等待 CI 检查"),
     "mark ready": ("把 pull request 標為可審查", "把 pull request 标为可审查"),
     "comment on a pull request": ("在 pull request 留言", "在 pull request 留言"),
