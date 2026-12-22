@@ -1,7 +1,7 @@
 ---
 id: E03-S01
 title: Strip languages and notices
-status: review
+status: done
 epic: E03
 depends: E02-S01
 ---
@@ -40,3 +40,5 @@ Every Python test class (`python3 -m unittest discover -s tests`, split per clas
 - The row-width tests took 5 to 6 seconds on a machine with a quarter of a CPU and hit the five-second limit: this was the exit code 1 seen in Docker.
   They are one test per kind of flight now, and `cut` counts cells once.
 - `start`'s refusals that tell Claude what to run next stay English: Claude reads them; the reasons inside them are translated.
+
+- 2026-12-22T14:37 done: reviewed by the second audit, findings fixed

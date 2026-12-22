@@ -1,7 +1,7 @@
 ---
 id: E04-S02
 title: The other seven languages
-status: review
+status: done
 epic: E04
 depends: E04-S01
 ---
@@ -30,3 +30,5 @@ One page per language in docs/, the same shape as README.md (tests/test_readme.p
 ## Verification
 
 Every Python test class (`python3 -m unittest discover -s tests`, split per class in parallel); `claude plugin validate .`; `claude plugin test .` when hooks/flight changed. `node docs/demo/make.mjs --check`.
+
+- 2026-12-22T14:37 done: reviewed by the second audit, findings fixed

@@ -1,7 +1,7 @@
 ---
 id: E03-S03
 title: Roles are called by their job
-status: ready
+status: done
 epic: E03
 depends: E05-S01
 ---
@@ -25,3 +25,5 @@ scripts/common.py `TEAM`, `member`; references/team.md; hooks/flight/words.ts `c
 ## Plan
 
 ## Verification
+
+- 2026-12-22T14:37 done: reviewed by the second audit, findings fixed
