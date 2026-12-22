@@ -138,6 +138,37 @@ class WhichSessionTest(RunTestCase):
         flight = json.loads((self.repo.root / ".git/autopilot/flights/s-2.json").read_text())
         self.assertEqual(sorted(flight["runs"]), ["one", "two"])
 
+    def flight(self, session):
+        return json.loads((self.repo.root / ".git/autopilot/flights" / (session + ".json")).read_text())
+
+    def test_a_run_that_another_session_ends_leaves_no_strip_behind(self):
+        for end in ("done", "stopped"):
+            self.repo.env["CLAUDE_CODE_SESSION_ID"] = "old-" + end
+            self.t("new", "--slug", end, "--mode", "quick", "--request", "x")
+            self.repo.env["CLAUDE_CODE_SESSION_ID"] = "new-" + end
+            self.t("stage", "--run", end, end)
+            self.assertNotIn("old-" + end, self.flights())
+            self.assertEqual(self.flight("new-" + end)["view"]["phase"], {"done": "landed"}.get(end, end))
+
+    def test_a_session_that_still_flies_keeps_its_route(self):
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        self.t("route", "--stop", "fix-1=One", "--stop", "fix-2=Two", "--stop", "fix-3=Three")
+        for slug in ("fix-1", "fix-2"):
+            self.t("new", "--slug", slug, "--mode", "fix", "--request", "x")
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-2"
+        self.t("decide", "--run", "fix-2", "--by", "qa", "--text", "x")
+        self.assertEqual(list(self.flight("s-1")["runs"]), ["fix-1"])
+        self.assertEqual([s["name"] for s in self.flight("s-1")["view"]["stops"]], ["One", "Three"])
+        self.assertEqual((list(self.flight("s-2")["runs"]), self.flight("s-2")["route"]), (["fix-2"], []))
+
+    def test_a_refused_start_takes_nothing_over(self):
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        self.t("new", "--slug", "login", "--mode", "quick", "--request", "x")
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-2"
+        self.repo.git("remote", "set-url", "origin", "/nowhere")
+        self.refused("task.py", "start", "login")
+        self.assertEqual((self.marker()["session"], self.flights()), ("s-1", ["s-1"]))
+
     def test_a_resumed_session_is_told_where_its_run_is(self):
         entry, = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"]
         self.assertEqual(entry["matcher"].split("|"), ["compact", "resume"])
@@ -301,6 +332,21 @@ class SquashTest(RunTestCase):
 
 
 class FinishTest(RunTestCase):
+    def test_a_run_ends_with_its_folder(self):
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        self.t("route", "--stop", "one=One", "--stop", "two=Two")
+        for slug in ("one", "two"):
+            path = Path(self.start(slug)["path"])
+            self.t("new", "--slug", slug, "--mode", "fix", "--request", "x", cwd=path)
+        strip = self.repo.root / ".git/autopilot/flights/s-1.json"
+        event = json.dumps({"session_id": "s-1", "cwd": str(self.repo.root)})
+        self.repo.script("task.py", "finish", "one", "--force")
+        self.assertEqual(list(json.loads(strip.read_text())["runs"]), ["two"])
+        self.assertIn("`two`", self.repo.script("hooks.py", "stop", stdin=event).stdout)
+        self.repo.script("task.py", "finish", "two", "--force")
+        self.assertEqual(self.repo.script("hooks.py", "stop", stdin=event).stdout, "")
+        self.assertFalse(strip.exists())
+
     def test_the_folder_the_shell_stands_in_is_not_removed(self):
         started = self.start("login")
         path = Path(started["path"])

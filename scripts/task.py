@@ -24,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import common_dir, current_branch, emit, git, load_profile, main_root, slug  # noqa: E402
 from scan import gh_json  # noqa: E402
-from tickets import take_over  # noqa: E402
+from tickets import end, take_over  # noqa: E402
 
 
 def worktree_dir(profile, root):
@@ -137,13 +137,13 @@ def cmd_start(a, profile, root):
     if not stop:
         git("fetch", "-q", "origin", base, cwd=root)
         refuse_merged(a, profile, root, branch, base, path)
-    take_over(a.slug)
     if path.exists():
         there = current_branch(path)
         if there and there != branch:
             raise SystemExit("autopilot did not start %s: its folder %s belongs to another task, on branch %s. To go on "
                              "with that task add --branch %s; for new work choose another slug" % (
                                  a.slug, path, there, shlex.quote(there)))
+        take_over(a.slug)
         # The work so far is there: say what is wrong, and let the run go as far as it can.
         emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root), "resumed": True,
               "tell_the_user": stop + know})
@@ -175,6 +175,7 @@ def cmd_start(a, profile, root):
         p = subprocess.run(cmd, shell=True, cwd=path, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, universal_newlines=True)
         setup.append({"run": cmd, "ok": p.returncode == 0, "tail": p.stdout[-800:]})
+    take_over(a.slug)
     emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root),
           "resumed": bool(local or remote), "setup": setup, "tell_the_user": know})
 
@@ -234,6 +235,7 @@ def cmd_finish(a, profile, root):
         shutil.rmtree(kept, ignore_errors=True)
         shutil.copytree(records, kept, ignore=shutil.ignore_patterns("tmp"))
     git("worktree", "remove", "--force", str(path), cwd=root)
+    end(a.slug)
     if a.delete_branch and branch and branch != "HEAD":
         git("branch", "-D", branch, cwd=root, check=False)
     print("removed %s%s" % (path, " and branch " + branch if a.delete_branch else ""))

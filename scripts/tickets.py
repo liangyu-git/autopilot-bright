@@ -134,6 +134,15 @@ def take_over(name):
         flight.adopt(before, name)
 
 
+def end(name):
+    """Its folder is gone: a run that nobody ended is over, for the Stop hook and the strip too."""
+    marker = marker_path(name)
+    if marker.is_file():
+        data = json.loads(marker.read_text(encoding="utf-8"))
+        marker.unlink()
+        flight.leave(data.get("session"), name)
+
+
 def show_flight(state, path, is_new=False):
     """Keep the strip above the status line in step with the run."""
     log = path / "decisions.md"
@@ -201,12 +210,12 @@ def cmd_new(a):
 
 
 def cmd_stage(a):
-    path = run_dir(a.run)
     if a.name not in STAGES:
         raise SystemExit("stage must be one of " + ", ".join(STAGES))
-    state = load(path)
     if a.name not in ("done", "stopped") and not a.next:
         raise SystemExit("say what comes next: --next, or a line `next: ...` with --stdin")
+    path = working_on(a.run)  # before the marker goes, when this stage ends the run
+    state = load(path)
     state["stage"] = a.name
     state["next"] = a.next or ""
     state["history"].append({"at": now(), "stage": a.name, "note": a.note or ""})
