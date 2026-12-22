@@ -117,6 +117,42 @@ class ScanPartsTest(unittest.TestCase):
                              [{"cwd": "app", "run": "python3 -m pytest"}, {"cwd": "lib", "run": "make lint"}])
 
 
+    def test_a_step_that_reads_the_workflow_env_is_left_to_ci(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wf = Path(tmp) / ".github/workflows"
+            wf.mkdir(parents=True)
+            (wf / "ci.yml").write_text("on: [pull_request]\njobs:\n  t:\n    steps:\n"
+                                       "      - run: cargo test $FEATURES\n      - run: cargo test\n")
+            self.assertEqual(scan.ci_run_steps(Path(tmp)), [{"cwd": ".", "run": "cargo test"}])
+
+    def test_worktrees_install_packages_and_have_no_spaces(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "my app"
+            root.mkdir()
+            (root / "package.json").write_text('{"scripts": {"test": "vitest"}}')
+            (root / "package-lock.json").write_text("{}")
+            cmds, _ = scan.commands(root)
+            profile = config.defaults({"repo": {"root": str(root)}, "commands": cmds,
+                                       "ci_steps": [{"cwd": ".", "run": "npm test"}]})
+            self.assertEqual(profile["worktree_setup"], ["npm ci"])
+            self.assertEqual(profile["worktree_dir"], "~/my-app-autopilot")
+            self.assertEqual([v["run"] for v in profile["verify"]], ["npm run test"])
+
+    def test_settings_that_are_not_json_are_left_alone(self):
+        repo = Repo(CONVENTIONAL)
+        try:
+            repo.setup_profile()
+            path = repo.root / ".claude/settings.local.json"
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("{ // mine\n}")
+            out = repo.script("config.py", "permissions", "--apply", check=False)
+            self.assertNotEqual(out.returncode, 0)
+            self.assertIn("not valid JSON", out.stderr)
+            self.assertEqual(path.read_text(), "{ // mine\n}")
+        finally:
+            repo.close()
+
+
 class ScanTest(unittest.TestCase):
     def setUp(self):
         self.repo = Repo(CONVENTIONAL, {

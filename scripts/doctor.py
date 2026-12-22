@@ -39,6 +39,14 @@ def checks(root):
         "install Python 3.8 or newer")
     code, version = run(["git", "--version"])
     add("git", "ok" if code == 0 else "fail", version, "install git")
+    who = git("var", "GIT_AUTHOR_IDENT", cwd=root, check=False)
+    add("identity", "ok" if who else "fail", "commits are signed as " + who.split(" <")[0] if who
+        else "git does not know who you are, so every commit fails",
+        "git config --global user.name \"...\" and user.email \"...\"")
+    if not git("rev-parse", "-q", "--verify", "HEAD", cwd=root, check=False):
+        add("history", "fail", "the repository has no commit yet", "make and push a first commit")
+    if not git("remote", "get-url", "origin", cwd=root, check=False):
+        add("remote", "fail", "there is no remote named origin", "git remote add origin <url>, then push")
     profile = load_profile(root, required=False)
     if not profile:
         add("profile", "fail", "none", "run /autopilot:init")

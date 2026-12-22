@@ -96,8 +96,12 @@ def default_branch(root, repo_view, rules_text="", merged_bases=None):
             return finding(upstream.split("/", 1)[1], "medium",
                            "this clone tracks %s and does not fetch GitHub's default %s" % (upstream, name))
         return finding(name, "high", "GitHub default branch")
-    current = git("rev-parse", "--abbrev-ref", "HEAD", cwd=root, check=False)
-    return finding(current or "main", "low", "no origin/HEAD; using the current branch")
+    asked = re.search(r"^ref: refs/heads/(\S+)\s+HEAD", git("ls-remote", "--symref", "origin", "HEAD",
+                                                              cwd=root, check=False), re.M)
+    if asked:
+        return finding(asked.group(1), "high", "the remote's HEAD is " + asked.group(1))
+    current = git("symbolic-ref", "--short", "-q", "HEAD", cwd=root, check=False)
+    return finding(current or "main", "low", "the remote names no default; using the current branch")
 
 
 def git_user(slug, root):
@@ -163,7 +167,8 @@ def ci_run_steps(root):
             if "${{" in cwd or any(control.match(c) or c.endswith(("\\", "EOF", "'EOF'")) for c in block):
                 continue
             for cmd in block:
-                if "${{" in cmd or "$RUNNER" in cmd or "$GITHUB" in cmd or cmd.startswith(("echo ", "#")):
+                # A variable comes from the workflow's env: it is empty on any other machine.
+                if re.search(r"\$\w|\$\{", cmd) or cmd.startswith(("echo ", "#")):
                     continue
                 for part in [c.strip() for c in cmd.split(" && ")]:
                     entry = {"cwd": cwd.rstrip("/") or ".", "run": part}
@@ -342,6 +347,12 @@ def ci_systems(root, repo_api_actions, checks=None):
                    if found else "no CI configuration found")
 
 
+INSTALLS = (("pnpm-lock.yaml", "pnpm install --frozen-lockfile"),
+            ("yarn.lock", "yarn install --frozen-lockfile"),
+            ("bun.lockb", "bun install --frozen-lockfile"), ("bun.lock", "bun install --frozen-lockfile"),
+            ("package-lock.json", "npm ci"))
+
+
 def package_manager(folder):
     for lock, pm in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lockb", "bun"),
                      ("bun.lock", "bun"), ("package-lock.json", "npm")):
@@ -373,6 +384,13 @@ def commands(root):
             except ValueError:
                 scripts = {}
             pm = package_manager(folder if (folder / "pnpm-lock.yaml").exists() or folder == root else root)
+            for lock, install in INSTALLS:
+                if (folder / lock).exists():
+                    found["install"] = install
+                    break
+            else:
+                if folder == root:
+                    found["install"] = "npm install --no-package-lock"
             for name in ("verify", "check", "lint", "typecheck", "type-check", "test", "test:unit",
                          "test:e2e", "e2e", "build", "format:check"):
                 if name in scripts:

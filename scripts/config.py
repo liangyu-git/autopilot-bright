@@ -16,6 +16,7 @@ shared is .autopilot/profile.json, committed so the team uses the same answers. 
 import argparse
 import json
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -53,10 +54,13 @@ def defaults(scan):
                     verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
     # What CI checks beyond the project files: test, check, lint and audit steps; builds,
     # packaging and anything that runs a built app are CI's own business.
-    known = {(e["cwd"], " ".join(e["run"].replace(" -v", "").split())) for e in verify}
+    def plain_form(run):
+        return re.sub(r"^(npm|pnpm|yarn|bun) run ", r"\1 ", " ".join(run.replace(" -v", "").split()))
+
+    known = {(e["cwd"], plain_form(e["run"])) for e in verify}
     for entry in scan.get("ci_steps") or []:
         step, cwd = entry["run"], entry["cwd"]
-        plain = (cwd, " ".join(step.replace(" -v", "").split()))
+        plain = (cwd, plain_form(step))
         if (re.search(r"\b(test|tests|check|verify|lint|audit)\b", step)
                 and not re.match(r"^[\"']?(\./)?(dist|build|out)/", step) and plain not in known):
             verify.append({"name": "ci: " + step[:60], "cwd": cwd, "run": step})
@@ -100,8 +104,13 @@ def defaults(scan):
         "rules_files": scan.get("rules_files") or [],
         "verify": verify,
         "ci": {"wait_for_checks": bool(ci.get("wait_for_checks")), "command": None, "timeout_minutes": 90},
-        "worktree_dir": "~/%s-autopilot" % root.name,
-        "worktree_setup": [],
+        # No spaces: the path goes unquoted into permission rules and commands.
+        "worktree_dir": "~/%s-autopilot" % (re.sub(r"[^\w.-]+", "-", root.name).strip("-") or "repo"),
+        # A new worktree has no installed packages: install them before anything is verified.
+        "worktree_setup": [] if hints.get("never_on_host") else [
+            g["commands"]["install"] if g["folder"] == "." else
+            "cd %s && %s" % (shlex.quote(g["folder"]), g["commands"]["install"])
+            for g in scan.get("commands") or [] if "install" in g["commands"]],
         "worktree_copy": [p for p in (".env", ".env.local") if (root / p).is_file()],
         "docs_to_update": scan.get("docs") or [],
         "team": {role: {"name": t["name"], "icon": t["icon"]} for role, t in TEAM.items()},
@@ -193,7 +202,11 @@ def apply_permissions(rules, root):
     path = root / ".claude" / "settings.local.json"
     data = {}
     if path.is_file():
-        data = json.loads(path.read_text(encoding="utf-8") or "{}")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8").strip() or "{}")
+        except ValueError as e:
+            raise SystemExit("%s is not valid JSON (%s); nothing was changed. Fix the file (JSON "
+                             "takes no comments or trailing commas), then run this again" % (path, e))
     perms = data.setdefault("permissions", {})
     added = 0
     for key in ("additionalDirectories", "allow"):

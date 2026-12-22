@@ -14,6 +14,10 @@ Use the scratchpad (or the system temp folder) for the scan and draft files, nev
 
 ## 1. Scan
 
+First check the tools: `python3 --version && git --version && gh auth status`. Without Python 3.8+
+nothing here works: say how to install it on this system and stop. Without a signed-in `gh`,
+carry on, but say in the report that no run can open a pull request until `gh auth login` is done.
+
 ```
 python3 {scripts}/scan.py > <scratch>/autopilot-scan.json
 python3 {scripts}/config.py defaults --scan <scratch>/autopilot-scan.json > <scratch>/autopilot-profile.json
