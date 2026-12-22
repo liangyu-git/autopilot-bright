@@ -44,7 +44,7 @@ When a step would ask you something, the role that owns that kind of decision de
 
 ## Setting up
 
-Every project is set up once, by you: a run in a project without a setup stops and says so. `/autopilot:init` scans the repository and shows what it found. In the common case you answer one screen of four questions, each with a recommended answer:
+Every project is set up once, by you: a run in a project without a setup stops and says so. `/autopilot:init` first asks which language you want, unless your own words, an earlier setup or Claude Code's language setting tell. Then it scans the repository and shows what it found. In the common case you answer one screen of four questions, each with a recommended answer:
 
 1. use the detected settings as shown, or review them;
 2. the branch names autopilot uses (for example `dev/{user}/autopilot-{slug}`);
@@ -71,7 +71,10 @@ Things change later. Every run first checks, in a few seconds, what it depends o
 - **It waits for you.** After landing it stays until you have seen it and sent a message. When the window was in the background, the applause waits too.
 - It never changes your `statusLine` setting, gives way when your own lines fill the space, and fits any width. It moves to the session that goes on with the run.
 - It speaks English, Traditional Chinese and Simplified Chinese; for any other language it uses English. More languages come once a native reader has reviewed every phrase.
-- It needs a terminal and a Claude Code with plugin modules (seen working on 2.1.354).
+- It needs a terminal, autopilot 0.3.0 or later, and a Claude Code with plugin modules (seen working on 2.1.354 and 2.1.355). `claude --version` and `claude plugin list` show both.
+- **After `/plugin install` it is there at once**, without a restart. A Claude Code that was already open when autopilot was installed elsewhere needs `/reload-plugins`; `/clear` does not load a plugin.
+- **A run that started without it gets it back**: quit, then `claude --continue` or `claude --resume` in the project's folder. A run that is over by then shows its landing.
+- It is there but does not move: reduced motion is on in Claude Code's `/config`, or `flight.motion` is `false`.
 
 ## Where things live
 
@@ -91,6 +94,7 @@ Things change later. Every run first checks, in a few seconds, what it depends o
 | Key | What it sets |
 |---|---|
 | `user`, `base_branch`, `branch_template`, `fix_branch_template` | Whose branches, from which branch, and what they are called |
+| `language` | What autopilot speaks when a command comes without words of yours; otherwise it follows what you write. Yours alone, never in the shared profile |
 | `commit` | Commit format, sections, examples, and whether an AI trailer is allowed |
 | `merge` | The merge `method`, and the `policy`: `ask` (after your yes to the question in the report), or `after-ci` (once CI is green, for runs where you said so) |
 | `pr` | Draft, language, title suffix, template, and who to mention for which area |

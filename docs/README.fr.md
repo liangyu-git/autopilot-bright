@@ -36,6 +36,8 @@ Il vous faut [Claude Code](https://code.claude.com/docs), git et la [CLI GitHub]
 /plugin install autopilot@autopilot-bright
 ```
 
+Il fonctionne tout de suite, sans redémarrage. Si Claude Code était déjà ouvert dans une autre fenêtre, tapez-y `/reload-plugins`.
+
 Configurez-le ensuite une fois par projet. Dans un terminal :
 
 ```
@@ -49,7 +51,7 @@ Puis dans Claude Code :
 /autopilot:init
 ```
 
-Il observe comment le projet fonctionne, affiche un seul écran de questions (vous pouvez accepter toutes les réponses recommandées), vérifie votre machine et termine par une première commande prête à coller. Si [uv](https://docs.astral.sh/uv), qui exécute ses scripts, est absent, il propose de l’installer.
+Il demande d’abord quelle langue vous voulez utiliser. Ensuite, il observe comment le projet fonctionne, affiche un seul écran de questions (vous pouvez accepter toutes les réponses recommandées), vérifie votre machine et termine par un court guide et une première commande prête à coller. Si [uv](https://docs.astral.sh/uv), qui exécute ses scripts, est absent, il propose de l’installer.
 
 ## Votre premier vol
 
@@ -129,7 +131,7 @@ L’avion parle anglais et chinois ; les rapports et les messages arrivent dans
 | Il dit que le projet n’est pas configuré | `/autopilot:init`, puis refaites votre demande |
 | Il s’arrête et demande une autorisation | `/autopilot:doctor` |
 | Il ne peut pas ouvrir de pull request | `gh auth login`, avec un compte qui peut écrire dans le dépôt |
-| Pas d’avion, mais le travail avance | Mettez Claude Code à jour, puis lancez-le dans un terminal, depuis le dossier du projet |
+| Pas d’avion, mais le travail avance | Quittez, puis dans un terminal, depuis le dossier du projet, lancez `claude update`, puis `claude --continue`. L’avion revient ; si le travail est arrêté, écrivez `continue` |
 | Autre chose | `/autopilot:doctor`, puis [ouvrez une issue](https://github.com/liangyu-git/autopilot-bright/issues) |
 
 ## Mettre à jour et désinstaller
