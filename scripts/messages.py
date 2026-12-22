@@ -99,6 +99,7 @@ CHINESE = {
     "push after a rebase": ("rebase 後的 push", "rebase 后的 push"),
     "fetch the base": ("抓取基準分支", "获取基准分支"),
     "rebase onto the base": ("rebase 到基準分支", "rebase 到基准分支"),
+    "see whether two fixes merge together": ("檢查兩個修正能不能一起合併", "检查两个修复能不能一起合并"),
     "open a draft pull request": ("開 pull request 草稿", "创建 pull request 草稿"),
     "read a pull request": ("讀取 pull request", "读取 pull request"),
     "wait for the checks": ("等待 CI 檢查", "等待 CI 检查"),
