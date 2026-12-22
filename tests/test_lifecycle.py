@@ -309,6 +309,19 @@ class StopHookTest(LifeTestCase):
         self.assertIn("npm run dev", said)
         self.assertEqual(self.hook(background_tasks=[serve, dict(rest[0], id="1")]), "")
 
+    def test_a_watcher_with_a_name_like_a_check_is_no_check(self):
+        self.set('verify=[{"name": "t", "cwd": ".", "run": "npm run test"}, {"name": "l", "cwd": ".", "run": "npm run lint && npm run types"}]',
+                 'ci.command="make"')
+        self.new()
+        strip = self.state / "flights/s-1.json"
+        for command, waits in (("npm run test", True), ("npm run test:watch", False), ("make", True), ("make serve", False),
+                               ("timeout 600 npm run test > tmp/verify.log 2>&1", True), ("cd api && CI=1 npm run test", True),
+                               ("npm run test -- --watch", False), ("npm run lint && npm run types", True), ("npm run lint", False),
+                               ("sh '/x y/run' checks.py 7 --minutes 110", True), ("tail -f checks.py", False), ("tail -f 'npm run test'", False)):
+            said = self.hook(background_tasks=[{"id": "1", "type": "shell", "command": command}])
+            self.assertEqual(said == "", waits, command)
+            self.assertEqual(json.loads(strip.read_text()).get("resting", False), not waits, command)
+
     def test_a_new_next_step_is_progress_and_a_stuck_run_lets_the_others_go_on(self):
         self.set("goal.max_continues=2")
         path, _ = self.new("a")
