@@ -154,5 +154,57 @@ class SlugTest(RunTestCase):
         self.assertIn("slug", self.refused("task.py", "start", "登入"))
 
 
+class MergedTest(RunTestCase):
+    def fake_gh(self, prs):
+        folder = Path(self.repo.tmp.name) / "bin"
+        folder.mkdir(exist_ok=True)
+        (folder / "prs.json").write_text(json.dumps(prs))
+        (folder / "gh").write_text('#!/bin/sh\n[ "$1 $2" = "pr list" ] && exec cat "%s/prs.json"\nexit 1\n' % folder)
+        (folder / "gh").chmod(0o755)
+        self.repo.env["PATH"] = "%s%s%s" % (folder, os.pathsep, self.repo.env["PATH"])
+
+    def test_a_merged_branch_is_not_resumed_and_a_free_start_is_named(self):
+        for how in ("merge", "rebase", "squash"):
+            path, branch = self.run_on(how)
+            sha = self.repo.git("rev-parse", "HEAD", cwd=path)
+            if how == "squash":  # its commits are gone from the base: only GitHub knows
+                self.repo.git("commit", "-q", "--allow-empty", "-m", "feat: more", cwd=path)
+                (path / "more.txt").write_text("x")
+                self.repo.git("add", "-A", cwd=path)
+                self.repo.git("commit", "-q", "-m", "feat: more", cwd=path)
+                self.repo.git("push", "-q", "origin", "HEAD:" + branch, cwd=path)
+                sha = self.repo.git("rev-parse", "HEAD", cwd=path)
+                self.fake_gh([{"number": 9, "headRefOid": sha}])
+            self.merge(branch, how)
+            with self.subTest(how, worktree=True):
+                said = self.refused("task.py", "start", how)
+                self.assertIn("task.py finish " + how, said)
+                self.assertIn("task.py start %s-2" % how, said)
+            self.repo.script("task.py", "finish", how)
+            with self.subTest(how, worktree=False):
+                self.assertIn("task.py start %s-2" % how, self.refused("task.py", "start", how))
+            self.assertFalse(self.start(how + "-2")["resumed"])
+
+    def test_a_merged_fix_names_a_free_id_and_a_deleted_branch_changes_nothing(self):
+        path, branch = self.run_on("fix-12", "--kind", "fix", "--id", "12")
+        self.repo.script("task.py", "finish", "fix-12", "--delete-branch")
+        self.merge(branch, "rebase")
+        said = self.refused("task.py", "start", "fix-12", "--kind", "fix", "--id", "12")
+        self.assertIn("task.py start fix-12-2 --kind fix --id 12-2", said)
+        self.assertFalse(self.start("fix-12-2", "--kind", "fix", "--id", "12-2")["resumed"])
+
+    def test_open_new_and_reused_branches_resume(self):
+        self.fake_gh([{"number": 9, "headRefOid": "0" * 40}])
+        self.start("empty")
+        self.repo.script("task.py", "finish", "empty")
+        self.assertTrue(self.start("empty")["resumed"])
+        path, branch = self.run_on("again")
+        self.merge(branch, "rebase")
+        (path / "later.txt").write_text("x")
+        self.repo.git("add", "-A", cwd=path)
+        self.repo.git("commit", "-q", "-m", "feat: later", cwd=path)
+        self.assertTrue(self.start("again")["resumed"])
+
+
 if __name__ == "__main__":
     unittest.main()
