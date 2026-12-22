@@ -1,7 +1,7 @@
 ---
 id: E04
 title: A README people can use
-status: draft
+status: done
 ---
 
 # E04 A README people can use

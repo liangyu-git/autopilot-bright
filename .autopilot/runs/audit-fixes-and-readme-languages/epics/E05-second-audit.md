@@ -1,7 +1,7 @@
 ---
 id: E05
 title: Second audit
-status: draft
+status: done
 ---
 
 # E05 Second audit

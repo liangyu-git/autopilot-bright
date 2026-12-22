@@ -1,7 +1,7 @@
 ---
 id: E02
 title: Reads the repository right
-status: draft
+status: done
 ---
 
 # E02 Reads the repository right
