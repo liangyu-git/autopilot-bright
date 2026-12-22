@@ -210,7 +210,7 @@ def profile_checks(root, profile):
            else "valid (%s)" % "+".join(profile["_scopes"]), Text("run /autopilot:init again"))
     base = profile.get("base_branch", "main")
     if git("remote", "get-url", "origin", cwd=root, check=False):
-        code, _ = run(["git", "ls-remote", "--exit-code", "--heads", "origin", base], cwd=root)
+        code, _ = run(["git", "ls-remote", "--exit-code", "--heads", "origin", "refs/heads/" + base], cwd=root)
         detail = {0: "base branch %s reachable" % base, 2: Text("origin has no branch %s any more", base)}.get(
             code, Text("cannot reach origin"))
         result(out, "origin", "ok" if code == 0 else "fail", detail,
