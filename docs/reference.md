@@ -66,6 +66,7 @@ Things change later. Every run first checks, in a few seconds, what it depends o
 - **A stop is a story** (a bug, in `fix`); one change without stories is a direct flight. The plane passes a stop only when the work is done; in between it only creeps on, because nobody knows how long a story takes.
 - **Turbulence**: a check failed and is being fixed. **Holding**: waiting for CI, with the time. **✕ (skipped)**: a part that needs something from you; the run flew on and the report says what to send. **🔔**: decisions the team made that a person should confirm; the run does not wait for them.
 - **Paused**: you interrupted it or an error ended the turn; it says what to type to go on.
+- **Stopped, needs you**: it cannot go on without you. The reason stands behind it, and the report gives the line to type. The run is over until you give the request again.
 - The line that animates while Claude works names who is at it: `💻 Developer · building · import…`.
 - **It waits for you.** After landing it stays until you have seen it and sent a message. When the window was in the background, the applause waits too.
 - It never changes your `statusLine` setting, gives way when your own lines fill the space, and fits any width. It moves to the session that goes on with the run.

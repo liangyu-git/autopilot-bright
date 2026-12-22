@@ -112,6 +112,7 @@ Una fila encima de tu propia línea de estado, solo mientras hay un trabajo en c
 | `✕` (skipped) | Esta parte necesita algo de ti. El resto siguió adelante, y el informe dice qué tienes que aportar. |
 | `🔔` | Decisiones del equipo que quizá quieras confirmar. El trabajo no se detiene por ellas. |
 | paused | Lo interrumpiste tú o hubo un error. Escribe `continúa`. |
+| stopped, needs you | No puede seguir sin ti. El motivo aparece al lado, y el informe te da la línea que debes escribir. |
 
 El avión habla inglés y chino; los informes y mensajes llegan en el idioma en que escribes. Para quitarlo: `/autopilot:init quita el avión`.
 
