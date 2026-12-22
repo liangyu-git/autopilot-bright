@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import common_dir, emit, git, load_profile, main_root  # noqa: E402
 import config as profile_mod  # noqa: E402
-from messages import Text, say, with_fix  # noqa: E402
+from messages import Text, with_fix  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 
@@ -130,7 +130,7 @@ def preflight(root, profile, language="en"):
     if now["hooks"] != before.get("hooks"):
         code, text = run([sys.executable, str(HERE / "rehearse.py"), "--repo", str(root)], cwd=root, timeout=120)
         if code:
-            stops = "; ".join(say(step, language) for step in re.findall(r"\[STOP\] (.*)", text))
+            stops = re.findall(r"\[STOP\] (.*)", text)
             tell(Text("the repository's Claude hooks stop a run at: %s", stops)
                  if is_updated or not before.get("hooks") else
                  Text("the repository's Claude hooks changed since init and now stop: %s", stops),
@@ -170,7 +170,7 @@ def basics(root):
 def profile_checks(root, profile):
     out = []
     found = profile_mod.problems(profile)
-    result(out, "profile", "fail" if found else "ok", Text("the settings are not valid: %s", "; ".join(found)) if found
+    result(out, "profile", "fail" if found else "ok", Text("the settings are not valid: %s", found) if found
            else "valid (%s)" % "+".join(profile["_scopes"]), Text("run /autopilot:init again"))
     base = profile.get("base_branch", "main")
     if git("remote", "get-url", "origin", cwd=root, check=False):

@@ -97,7 +97,7 @@ CHINESE = {
     "commit": ("commit", "commit"),
     "push the task branch": ("push 工作分支", "push 工作分支"),
     "push after a rebase": ("rebase 後的 push", "rebase 后的 push"),
-    "fetch the base": ("抓取基準分支", "拉取基准分支"),
+    "fetch the base": ("抓取基準分支", "获取基准分支"),
     "rebase onto the base": ("rebase 到基準分支", "rebase 到基准分支"),
     "open a draft pull request": ("開 pull request 草稿", "创建 pull request 草稿"),
     "read a pull request": ("讀取 pull request", "读取 pull request"),
@@ -114,7 +114,8 @@ class Text(str):
     """An English sentence that remembers what it was made of, so that it can be said in another language."""
 
     def __new__(cls, english, *values):
-        text = super().__new__(cls, english % values if values else english)
+        told = tuple("; ".join(v) if isinstance(v, list) else v for v in values)
+        text = super().__new__(cls, english % told if told else english)
         text.english, text.values = english, values
         return text
 
@@ -128,15 +129,28 @@ def plain(tag):
 
 
 def say(text, language):
-    """A sentence, and the sentences in it, in a language; English where there is no other."""
+    """A sentence, and the sentences and lists in it, in a language; English where there is no other."""
     english, values = getattr(text, "english", text), getattr(text, "values", ())
     language = plain(language)
-    if language.startswith("zh") and english in CHINESE:
+    if is_chinese(language) and english in CHINESE:
         english = CHINESE[english][language == "zh-Hans"]
-    return english % tuple(say(v, language) if isinstance(v, str) else v for v in values) if values else english
+
+    def fill(value):
+        if isinstance(value, list):
+            return ("、" if is_chinese(language) else "; ").join(say(v, language) for v in value)
+        return say(value, language) if isinstance(value, str) else value
+
+    return english % tuple(fill(v) for v in values) if values else english
+
+
+def is_chinese(language):
+    return plain(language).startswith("zh")
 
 
 def with_fix(detail, fix, language):
     """What is wrong and what to do about it."""
     told = say(Text("%s. Fix: %s", detail, fix), language)
-    return told[:1].upper() + told[1:]
+    # A name keeps its spelling at the start of a sentence, and Chinese has no capitals to give.
+    begins = getattr(detail, "english", detail)
+    is_name = begins.startswith("%") or begins.split(" ")[0] in ("gh", "git", "origin")
+    return told if is_name or is_chinese(language) else told[:1].upper() + told[1:]
