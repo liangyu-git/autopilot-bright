@@ -29,7 +29,11 @@ MERGE_POLICIES = ("ask", "after-ci")
 
 
 INSTALLING = re.compile(r"\b(pip3?|npm|pnpm|yarn|bun|uv|poetry|gem|bundle|composer|apt|apt-get|brew)\s+"
-                        r"(?:-\S+\s+)*(install|ci|add|sync|require|update)\b")
+                        r"(?:-\S+\s+)*(install|ci|add|sync|require|update)(?=\s|$)")
+
+
+def only_installs(step):
+    return all(INSTALLING.search(part) for part in re.split(r";|&&|\|\|", step) if part.strip())
 
 
 def plain_form(run):
@@ -37,8 +41,14 @@ def plain_form(run):
     words = run.split()
     if words and words[0] in ("docker", "podman", "ssh"):
         return " ".join(words)
+    if words[:2] == ["dotnet", "test"]:
+        run = re.sub(r"\s(-v|--verbosity|-c|--configuration)[ =:]\S+|\s--(no-build|no-restore|nologo)\b", "", run)
+        words = run.split()
     words = [w for w in words if w not in ("-v", "-q", "--verbose", "--quiet", "-B", "--batch-mode", "--no-daemon")]
-    text = re.sub(r"^python3(\.\d+)?\b", "python", " ".join(words))
+    # The project's own copy of a build tool is that tool.
+    text = re.sub(r"^(sh )?(\./)?(mvn|gradle)w(?= )", r"\3", " ".join(words))
+    text = re.sub(r"^(\./)?vendor/bin/", "", text)
+    text = re.sub(r"^python3(\.\d+)?\b", "python", text)
     text = re.sub(r"^python -m pytest\b", "pytest", text)
     text = re.sub(r"^(npm|pnpm|yarn|bun) run ", r"\1 ", text)
     return re.sub(r" -t \.(?= |$)", "", text) if " unittest " in text else text
@@ -67,28 +77,29 @@ def defaults(scan):
             others = [] if cmds[entry].startswith("make ") else [k for k in keys if " " in k]
             keys = [entry] + others
         verify += [{"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]} for key in keys]
+    hints = scan.get("rule_hints") or {}
+    documented = scan.get("documented_checks") or []
     # What CI checks beyond the project files: test, check, lint and audit steps; builds,
     # packaging and anything that runs a built app are CI's own business.
-    known = {(e["cwd"], plain_form(e["run"])) for e in verify}
+    from_ci = []
+    known = set() if hints.get("never_on_host") else {(e["cwd"], plain_form(e["run"])) for e in verify}
     for entry in scan.get("ci_steps") or []:
         step, cwd = entry["run"], entry["cwd"]
         plain = (cwd, plain_form(step))
         if (re.search(r"\b((py|unit)?tests?|check|verify|lint|audit|rspec|phpunit)\b", step)
-                and not INSTALLING.search(step)
+                and not only_installs(step)
                 and not re.match(r"^[\"']?(\./)?(dist|build|out)/", step) and plain not in known):
-            verify.append({"name": "ci: " + step[:60], "cwd": cwd, "run": step})
+            from_ci.append({"name": "ci: " + step[:60], "cwd": cwd, "run": step})
             known.add(plain)
-    hints = scan.get("rule_hints") or {}
-    documented = scan.get("documented_checks") or []
     if documented:
         # The rules name the check to run before sending a change: use exactly that.
         verify = [{"name": "documented: " + c[:60], "cwd": ".", "run": c} for c in documented]
-    elif hints.get("never_on_host"):
+    elif hints.get("never_on_host") and from_ci:
         # The rules keep tools off the host (containers only): the project files' commands
         # would fail there, while CI's own entry points already know how to run things.
-        from_ci = [e for e in verify if e["name"].startswith("ci: ")]
-        if from_ci:
-            verify = from_ci
+        verify = from_ci
+    else:
+        verify += from_ci
     ci = (scan.get("ci") or {}).get("value") or {}
     return {
         "user": repo.get("user") or "me",

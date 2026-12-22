@@ -98,7 +98,10 @@ class OneSuiteOnceTest(unittest.TestCase):
                 ("python3 -m unittest discover -s tests", "python -m unittest discover -v -s tests"),
                 ("pytest", "python -m pytest -q"), ("python3 -m pytest", "pytest --verbose"),
                 ("go test ./...", "go test -v ./..."), ("npm run test", "npm test"),
-                ("mvn -q test", "mvn -B test"), ("./gradlew test", "./gradlew test --no-daemon")):
+                ("mvn -q test", "mvn -B test"), ("./gradlew test", "./gradlew test --no-daemon"),
+                ("dotnet test", "dotnet test --no-build --verbosity normal"), ("dotnet test", "dotnet test -c Release --nologo"),
+                ("vendor/bin/phpunit", "./vendor/bin/phpunit"), ("./mvnw -q test", "mvn -B test"),
+                ("sh gradlew test", "gradle test")):
             self.assertEqual(self.verify(project, ci), [project], ci)
 
     def test_another_suite_stays_a_check_of_its_own(self):
@@ -106,6 +109,17 @@ class OneSuiteOnceTest(unittest.TestCase):
                             ("python3 -m unittest discover -s tests", "python -m unittest discover -s checks"),
                             ("make test", "docker run -v .:/app app test")):
             self.assertEqual(self.verify(project, ci), [project, ci])
+
+    def test_a_step_that_installs_and_tests_is_a_check(self):
+        for ci in ("yarn ci:test", "pnpm ci:lint", "npm ci; npm run test:ci", "pip install -r requirements.txt; pytest tests/api"):
+            self.assertEqual(self.verify("pytest", ci), ["pytest", ci])
+
+    def test_what_ci_runs_stays_when_the_project_commands_go(self):
+        for project, ci in (("npm run test", "npm test"), ("pytest", "python -m pytest")):
+            profile = config.defaults({"rule_hints": {"never_on_host": True},
+                                       "commands": [{"folder": ".", "commands": {"test": project}}],
+                                       "ci_steps": [{"cwd": ".", "run": ci}, {"cwd": ".", "run": ci + " -q"}]})
+            self.assertEqual([v["run"] for v in profile["verify"]], [ci])
 
     def test_installing_what_the_tests_need_is_no_check(self):
         self.assertEqual(self.verify("pytest", "pip install -r requirements-test.txt"), ["pytest"])
