@@ -128,7 +128,9 @@ the user overrode ("D-4 should be X"), a changed requirement.
 
 1. Resume: `sh {scripts}/run task.py start <slug> --language <theirs>` reopens the branch with its run, now at
    stage `change` (no `tickets.py new`); `cd <path>` as a command of its own, `git fetch` and rebase onto the base when it moved.
-2. Collect the feedback: `gh pr view <n> --json reviews,comments,body` and the user's message.
+2. Collect the feedback: the user's message, `gh pr view <n> --json reviews,comments,body`, and the
+   comments on single lines, which that leaves out: `gh api repos/<owner>/<repo>/pulls/<n>/comments --paginate`,
+   the path written out.
 3. The owner of each point decides (team.md); an overridden decision is logged as a new decision
    that supersedes the old one ("supersedes D-4").
 4. The PO replans: new stories for new work; a story whose decision changed gets a new story that

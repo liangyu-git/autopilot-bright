@@ -25,7 +25,7 @@ breaks when given. Out of scope, listed in the report as skipped: closed issues,
 not a bug, duplicate, won't fix, or "found, not filed".
 
 **Rerun.** For each bug look for its branch's pull request:
-`gh pr list --head <fix branch> --state all --json number,state,reviewDecision,url`
+`gh pr list --head <fix branch> --state all --json number,state,reviewDecision,reviews,comments,url`
 (when `gh` cannot open the repository, `git ls-remote --heads origin <fix branch>` tells whether
 the branch exists).
 - merged or closed: skip;
@@ -94,8 +94,9 @@ each pull request as soon as its report is in; step 5 starts when every report i
 
 1. `task.py start fix-<id> --kind fix --id <id> --language <theirs>` reopens the branch with its run, now at stage
    `change` (no `tickets.py new`); `cd <path>` as a command of its own; rebase on the base when it moved.
-2. Read every review and comment: `gh pr view <n> --json reviews,comments` and
-   `gh pr diff <n>`. Each point: fix it, or answer why not (the owner decides, logged).
+2. Read every review and comment: `gh pr view <n> --json reviews,comments`, the comments on single
+   lines, which that leaves out (`gh api repos/<owner>/<repo>/pulls/<n>/comments --paginate`, the path
+   written out), and `gh pr diff <n>`. Each point: fix it, or answer why not (the owner decides, logged).
 3. Verify, review the new commits, `tickets.py stage pr --pr <n> --next "Answer the review of #<n>, then CI"`, commit the run
    folder, push, then one `gh pr comment <n> --body-file <file>` listing
    each point and what was done. Never resolve or dismiss a review yourself. CI again (step 3.8).

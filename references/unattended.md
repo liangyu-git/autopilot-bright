@@ -29,5 +29,12 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
   worse than one that asks.
 - Changing the repository's hooks or permission settings to make a run pass.
 
+## What may still ask
+
+Reading the comments on single lines of a pull request (`gh api repos/<owner>/<repo>/pulls/<n>/comments
+--paginate`): `init` adds no permission rule for it, because a rule for `gh api` with a `*` in it would
+also match calls that write. In auto mode it runs; otherwise it waits for a click. The runs that read
+them (feedback on a pull request) are started by a person, and read them first.
+
 When a command still stops for a click, note it in the run's decisions log with `--review` and
 the form that would avoid it, so the next `doctor` can be told.
