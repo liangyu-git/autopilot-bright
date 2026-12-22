@@ -37,7 +37,7 @@ the branch exists).
 ## 2. Plan the work
 
 With two or more bugs to work on, name them first, so the user sees the whole way above their
-status line (ids as in `fix-<id>`, a short name of a few words in the user's language):
+status line (ids as in `fix-<id>`, the id as the tracker writes it; the scripts make one spelling of it; a short name of a few words in the user's language):
 `sh {scripts}/run tickets.py route --language <the user's> --stop "fix-<id>=<short name>" --stop ...`
 
 Group bugs by the area of code they are in. One area, or one bug: do the fixes yourself, with

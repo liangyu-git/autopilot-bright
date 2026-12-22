@@ -55,7 +55,7 @@ def started_here(marker, data, transcript):
     try:
         with open(transcript, encoding="utf-8", errors="replace") as f:
             for line in f:
-                if "tickets.py new" in line and needle in line:
+                if "tickets.py new" in line and needle in line.lower():
                     data["session"] = SESSION
                     write(marker, data)
                     return True
