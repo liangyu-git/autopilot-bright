@@ -6,6 +6,7 @@
 import json
 import os
 import shutil
+import re
 import subprocess
 import sys
 import tempfile
@@ -171,7 +172,7 @@ class PermissionRulesTest(unittest.TestCase):
         # Every worktree of a clone shares one stash; a restore throws edits away; a pattern for `gh api`
         # also matches the same call with -X DELETE in the middle.
         allow = " ".join(config.permission_rules(config.defaults({}), "/p/scripts")["allow"])
-        for words in ("git stash", "git restore", "git reset", "git clean", "gh api", "merge"):
+        for words in ("git stash", "git restore", "git reset", "git clean", "gh api", "git merge ", "git merge:", "pr merge"):
             self.assertNotIn(words, allow)
 
 
@@ -355,7 +356,7 @@ class PermissionsTest(unittest.TestCase):
             pushes = [r for r in rules["allow"] if "git push" in r]
             self.assertTrue(pushes)
             self.assertTrue(all("HEAD:dev/ana/autopilot-" in r for r in pushes), pushes)
-            self.assertFalse([r for r in rules["allow"] if "merge" in r])
+            self.assertFalse([r for r in rules["allow"] if re.search(r"\bmerge\b(?!-tree --write-tree)", r)])
             repo.script("config.py", "permissions", "--apply")
             repo.script("config.py", "permissions", "--apply")
             data = json.loads((repo.root / ".claude/settings.local.json").read_text())

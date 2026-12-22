@@ -221,7 +221,7 @@ class RehearsedRulesTest(unittest.TestCase):
         self.assertEqual(self.rehearse(apply=False), {})
         ours = {"allow": ["Bash(sh /elsewhere/scripts/run *)", "Bash(git *)", "Bash(gh *)"]}
         self.assertEqual(set(self.rehearse(local=ours, apply=False)),
-                         {"start a task", "wait for the checks", "record a decision", "finish the task", "verify: t"})
+                         {"start a task", "rebase onto the base", "wait for the checks", "record a decision", "finish the task", "verify: t"})
         self.assertEqual(self.rehearse(local=dict(ours, defaultMode="auto"), apply=False), {})
 
 
