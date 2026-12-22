@@ -96,5 +96,6 @@ green CI: the version a person merges must be the version that was tested.
 - `cd <checkout>` as a command of its own (rules §7), then `sh {scripts}/run task.py finish <slug>`
 - Report as rules §8 says: the PR link, what changed, screenshots, the decisions (those
   marked for review first), verification and CI, anything not done. End with the merge question
-  as its own paragraph, e.g. "Merge #12 into main?" Merging is the user's call
-  (unless the profile's `merge.policy` is `after-ci` and they said so for this run).
+  as its own paragraph, e.g. "Merge #12 into main?" Merging is the user's call.
+  On a yes: `gh pr merge <n> --<merge.method>` (rules §6; also what `merge.policy` `after-ci` allows without
+  the question).

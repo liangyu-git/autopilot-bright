@@ -180,8 +180,11 @@ know is not invented:
 
 ## 6. Never cross these lines
 
-- **Never merge, never deploy** unless the profile's `merge.policy` is `after-ci` and the user
-  said so for this run; `deploy` is always `never` for autopilot.
+- **Never merge during a run.** Merge a pull request only when the user answered yes to the merge
+  question about it, or when the profile's `merge.policy` is `after-ci`, the user said so for this
+  run and its CI is green. Then: `gh pr merge <n> --<merge.method>`, and no other way. It may stop
+  for a click, which is right.
+- **Never deploy**: `deploy` is always `never` for autopilot.
 - **No paid calls**: never set API keys, never call metered APIs, never run real jobs that cost
   money (`paid_calls: never`).
 - Never push to the base branch; push only the task branch, with the destination written out.

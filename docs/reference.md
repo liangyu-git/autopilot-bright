@@ -35,7 +35,8 @@ When a step would ask you something, the role that owns that kind of decision de
 
 ## What it will never do
 
-- Merge, deploy, or push to your base branch. Pull requests open as drafts and become ready for review once they are verified.
+- Merge without your yes. It asks at the end of a run and merges only the pull request you said yes to (or, with `merge.policy` set to `after-ci`, when you said so for that run).
+- Deploy, or push to your base branch. Pull requests open as drafts and become ready for review once they are verified.
 - Spend money: no API keys, no metered calls, no real paid jobs.
 - Guess an API it has no source for. It skips that part and says so.
 - Change your repository's hooks or shared settings, or bypass a guard.
@@ -90,7 +91,7 @@ Things change later. Every run first checks, in a few seconds, what it depends o
 |---|---|
 | `user`, `base_branch`, `branch_template`, `fix_branch_template` | Whose branches, from which branch, and what they are called |
 | `commit` | Commit format, sections, examples, and whether an AI trailer is allowed |
-| `merge` | The merge method, and `policy`: `ask`, or `after-ci` for runs where you said so |
+| `merge` | The merge `method`, and the `policy`: `ask` (after your yes to the question in the report), or `after-ci` (once CI is green, for runs where you said so) |
 | `pr` | Draft, language, title suffix, template, and who to mention for which area |
 | `rules_files` | The repository's own rules, read before every run |
 | `verify` | The checks a run must pass: name, folder and command |

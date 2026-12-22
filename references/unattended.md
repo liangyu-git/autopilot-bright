@@ -22,8 +22,9 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 
 ## Never
 
-- `gh pr merge`, a merge API call, a push to the base branch, or a deploy command: these must ask,
-  and the run must not need them.
+- `gh pr merge` during a run: only after the user's yes to the merge question, or as `merge.policy`
+  `after-ci` allows (rules §6). A merge through the API, a push to the base branch, a deploy command:
+  never. No permission rule covers any of them, so they ask.
 - Wrapping a push or a merge in a script so a guard cannot see it. A guard that is bypassed is
   worse than one that asks.
 - Changing the repository's hooks or permission settings to make a run pass.
