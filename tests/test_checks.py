@@ -1,26 +1,36 @@
-"""checks.py against a gh that answers from a list, one answer per look."""
+"""checks.py against a GitHub that answers from a list, one answer per look, on a clock that only it moves."""
 
+import contextlib
+import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import CONVENTIONAL, Repo  # noqa: E402
 
-GH = """#!/bin/sh
-n=$(cat "%(dir)s/looks" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo $n > "%(dir)s/looks"
-while [ $n -gt 1 ] && [ ! -f "%(dir)s/answer-$n" ]; do n=$((n - 1)); done
-if [ -f "%(dir)s/answer-$n.broken" ]; then echo "error connecting to api.github.com" >&2; exit 1; fi
-cat "%(dir)s/answer-$n"
-"""
+import checks  # noqa: E402
+
+HEAD = "a" * 40
 
 
-def run(name="test", status="COMPLETED", conclusion="SUCCESS", number=1, started="2026-12-22T05:05:22Z"):
-    return {"__typename": "CheckRun", "name": name, "workflowName": "ci", "status": status, "conclusion": conclusion,
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+def run(name="test", status="COMPLETED", conclusion="SUCCESS", number=1, started="2026-12-22T05:05:22Z", workflow="ci"):
+    return {"__typename": "CheckRun", "name": name, "workflowName": workflow, "status": status, "conclusion": conclusion,
             "startedAt": started, "detailsUrl": "https://github.com/o/r/actions/runs/%d/job/1" % number}
 
 
@@ -32,36 +42,42 @@ PENDING = run(status="IN_PROGRESS", conclusion="")
 
 
 class ChecksTest(unittest.TestCase):
-    def setUp(self):
-        self.repo = Repo(CONVENTIONAL)
-        self.addCleanup(self.repo.close)
-        self.dir = Path(self.repo.tmp.name)
-        (self.dir / "bin").mkdir()
-        gh = self.dir / "bin/gh"
-        gh.write_text(GH % {"dir": self.dir})
-        gh.chmod(0o755)
-        self.repo.env["PATH"] = "%s:%s" % (gh.parent, os.environ["PATH"])
-        self.head = self.repo.git("rev-parse", "HEAD")
+    def wait(self, *answers, minutes=None, limit=90):
+        """Exit code and output with the script's own times: a look every 15 seconds. An answer is a list of
+        checks, a dict for the whole reply, or None for an error; the last one stays."""
+        clock, self.looks = Clock(), 0
 
-    def wait(self, *answers, first="0.05", minutes="0.1"):
-        """Exit code and output; each answer is a list of checks, a dict for the whole reply, or None for an error."""
-        for n, answer in enumerate(answers, 1):
-            reply = answer if isinstance(answer, dict) else {"headRefOid": self.head, "statusCheckRollup": answer}
-            (self.dir / ("answer-%d" % n)).write_text(json.dumps(reply))
+        def gh(args, **_):
+            answer = answers[min(self.looks, len(answers) - 1)]
+            self.looks += 1
             if answer is None:
-                (self.dir / ("answer-%d.broken" % n)).write_text("")
-        p = self.repo.script("checks.py", "12", "--every", "0.02", "--first", first, "--minutes", minutes, check=False)
-        return p.returncode, p.stdout + p.stderr
-
-    def looks(self):
-        return int((self.dir / "looks").read_text())
+                return subprocess.CompletedProcess(args, 1, "", "error connecting to api.github.com")
+            reply = answer if isinstance(answer, dict) else {"headRefOid": HEAD, "statusCheckRollup": answer}
+            return subprocess.CompletedProcess(args, 0, json.dumps(reply), "")
+        out = io.StringIO()
+        argv = ["checks.py", "12"] + (["--minutes", str(minutes)] if minutes else [])
+        with mock.patch.object(checks, "time", clock), mock.patch.object(checks.subprocess, "run", gh), \
+                mock.patch.object(checks, "git", lambda *a: HEAD), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(checks, "load_profile", lambda required: {"ci": {"timeout_minutes": limit}}), \
+                contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as end:
+            checks.main()
+        self.minutes = (clock.now - 1000) / 60
+        return end.exception.code, out.getvalue()
 
     def test_it_waits_for_the_first_check_and_then_for_all(self):
         code, text = self.wait([], [], [PENDING, status("PENDING")], [run(), status("PENDING")],
                                [run(), status("SUCCESS"), run("docs", conclusion="SKIPPED", number=2)])
         self.assertEqual(code, 0, text)
         self.assertIn("3 checks passed", text)
-        self.assertGreater(self.looks(), 5)
+        self.assertGreater(self.minutes, 3)
+
+    def test_checks_that_pass_at_once_are_not_the_whole_ci(self):
+        # The gap to the real CI, as seen in real repositories: 114 seconds.
+        code, text = self.wait(*([[run("label")]] * 8 + [[run("label"), run(conclusion="FAILURE", number=2)]]))
+        self.assertEqual(code, 1, text)
+        slow = [[run("label", status="QUEUED", conclusion="")]] * 20
+        code, text = self.wait(*(slow + [[run("label")]] * 8 + [[run("label"), run(conclusion="FAILURE", number=2)]]))
+        self.assertEqual(code, 1, text)
 
     def test_a_second_workflow_that_starts_late_still_counts(self):
         code, text = self.wait([run()], [run(), run("e2e", status="QUEUED", conclusion="", number=2)],
@@ -70,46 +86,89 @@ class ChecksTest(unittest.TestCase):
 
     def test_the_first_failure_ends_it_with_name_and_link(self):
         code, text = self.wait([PENDING, run("lint", conclusion="FAILURE", number=7)])
-        self.assertEqual(code, 1)
+        self.assertEqual((code, self.looks), (1, 1))
         self.assertIn("ci / lint: failure https://github.com/o/r/actions/runs/7/job/1", text)
         self.assertEqual(self.wait([status("ERROR")])[0], 1)
 
     def test_a_check_that_was_run_again_counts_once(self):
-        again = run(started="2026-12-22T06:00:00Z")
-        code, text = self.wait([run(conclusion="FAILURE"), again])
+        code, text = self.wait([run(conclusion="FAILURE"), run(started="2026-12-22T06:00:00Z")])
         self.assertEqual(code, 0, text)
+
+    def test_a_run_replaced_by_a_newer_one_does_not_count(self):
+        newer = run(number=2, started="2026-12-22T06:00:00Z")
+        code, text = self.wait([run(conclusion="CANCELLED"), dict(newer, status="QUEUED", conclusion="")],
+                               [run(conclusion="CANCELLED"), newer])
+        self.assertEqual(code, 0, text)
+        # Cancelled a moment before the run that replaces it is there.
+        self.assertEqual(self.wait([run(conclusion="CANCELLED")], [run(conclusion="CANCELLED"), newer])[0], 0)
+        code, text = self.wait([run(conclusion="CANCELLED")])
+        self.assertEqual(code, 1, text)
+        self.assertIn("cancelled", text)
+
+    def test_two_workflows_with_a_check_of_the_same_name_both_count(self):
+        for other in (run(conclusion="FAILURE", workflow="nightly"), run(conclusion="FAILURE", number=2)):
+            code, text = self.wait([other, run(number=3, started="2026-12-22T06:00:00Z")])
+            self.assertEqual(code, 1, text)
+
+    def test_a_merge_conflict_is_said(self):
+        for found in ([], [run()]):
+            conflict = {"headRefOid": HEAD, "statusCheckRollup": found, "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"}
+            code, text = self.wait(dict(conflict, mergeable="UNKNOWN", mergeStateStatus="UNKNOWN"), conflict)
+            self.assertEqual(code, 6, text)
+            self.assertIn("conflict", text)
+        # What GitHub still says about the commit before.
+        self.assertEqual(self.wait(conflict, [run()])[0], 0)
 
     def test_only_the_last_commit_counts(self):
         old = {"headRefOid": "0" * 40, "statusCheckRollup": [run(conclusion="FAILURE")]}
         self.assertEqual(self.wait(old, [run()])[0], 0)
-        (self.dir / "answer-2").unlink()
-        (self.dir / "looks").unlink()
-        code, text = self.wait(old, first="0.005")
+        code, text = self.wait(old)
         self.assertEqual(code, 5)
         self.assertIn("push", text)
 
     def test_a_push_while_it_waits_ends_it(self):
         code, text = self.wait([PENDING], {"headRefOid": "1" * 40, "statusCheckRollup": [run()]})
-        self.assertEqual(code, 5, text)
+        self.assertEqual((code, self.looks), (5, 2), text)
 
-    def test_no_check_at_all_is_not_a_failure(self):
-        code, text = self.wait([], first="0.005")
-        self.assertEqual(code, 3)
-        self.assertIn("no check", text)
+    def test_no_check_at_all(self):
+        for minutes in (None, 1):
+            code, text = self.wait([], minutes=minutes)
+            self.assertEqual(code, 3, text)
+            self.assertIn("no check", text)
 
     def test_the_limit(self):
-        code, text = self.wait([PENDING], minutes="0.004")
-        self.assertEqual(code, 4)
-        self.assertIn("ci / test", text)
+        for minutes in (None, 1):
+            code, text = self.wait([PENDING], minutes=minutes, limit=10)
+            self.assertEqual(code, 4, text)
+            self.assertIn("ci / test", text)
+            self.assertLess(self.minutes, (minutes or 10) + 1)
 
     def test_a_lost_connection_is_tried_again_and_a_lasting_one_is_said(self):
         self.assertEqual(self.wait(None, [PENDING], None, [run()])[0], 0)
-        for f in self.dir.glob("answer-*"):
-            f.unlink()
-        (self.dir / "looks").unlink()
-        code, text = self.wait(None, first="0.005")
+        code, text = self.wait(None)
         self.assertEqual(code, 5)
         self.assertIn("error connecting", text)
+
+    def test_its_own_trouble_is_no_failed_check(self):
+        code, text = self.wait({"headRefOid": HEAD, "statusCheckRollup": ["what"]})
+        self.assertEqual(code, 5, text)
+        repo = Repo(CONVENTIONAL)
+        self.addCleanup(repo.close)
+        p = repo.script("checks.py", "12", cwd=repo.tmp.name, check=False)
+        self.assertEqual(p.returncode, 5, p.stderr)
+
+    def test_the_real_command(self):
+        repo = Repo(CONVENTIONAL)
+        self.addCleanup(repo.close)
+        gh = Path(repo.tmp.name) / "bin/gh"
+        gh.parent.mkdir()
+        reply = {"headRefOid": repo.git("rev-parse", "HEAD"), "statusCheckRollup": [run(conclusion="FAILURE")]}
+        gh.write_text("#!/bin/sh\n[ \"$1 $2 $3\" = 'pr view 12' ] && echo '%s'\n" % json.dumps(reply))
+        gh.chmod(0o755)
+        repo.env["PATH"] = "%s:%s" % (gh.parent, os.environ["PATH"])
+        p = repo.script("checks.py", "#12", check=False)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("ci / test: failure https://", p.stdout)
 
 
 if __name__ == "__main__":
