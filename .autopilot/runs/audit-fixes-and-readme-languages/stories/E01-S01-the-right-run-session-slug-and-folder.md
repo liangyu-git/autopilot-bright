@@ -1,7 +1,7 @@
 ---
 id: E01-S01
 title: The right run, session, slug and folder
-status: review
+status: done
 epic: E01
 depends: 
 ---
@@ -52,3 +52,5 @@ a folder of another branch is refused; a pull request that went on elsewhere, a 
 merged branch that is gone count as merged; `finish` ends the run; ending or refusing a run leaves no wrong strip;
 one run of several moves alone; a stopped rebase and a merged run on the same branch are told apart. Not told
 without GitHub: a squash that solved a conflict and whose branch has code after its records; it resumes, no work is lost.
+
+- 2026-12-22T13:42 done: reviewed, 18 findings of the two stories fixed; 33 test classes pass
