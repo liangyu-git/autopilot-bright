@@ -24,11 +24,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import common_dir, current_branch, emit, git, load_profile, main_root, slug  # noqa: E402
+from common import common_dir, current_branch, emit, git, load_profile, main_root, read_json, slug  # noqa: E402
 from config import exclude_runs  # noqa: E402
 from flight import locked  # noqa: E402
 from scan import gh_json  # noqa: E402
-from tickets import end, take_over  # noqa: E402
+from tickets import end, take_up  # noqa: E402
 
 
 def worktree_dir(profile, root):
@@ -101,9 +101,18 @@ def recorded(root, profile, name, base):
     """Where the records of an earlier run with this name are, in words, or None."""
     if git("rev-parse", "--verify", "-q", "origin/%s:%s" % (base, records_path(profile, name)), cwd=root, check=False):
         return "%s holds the records of a finished run with that name" % base
-    if run_folders(profile, root, root, name)[1].is_dir():
+    if abandoned(run_folders(profile, root, root, name)[1]) is False:
         return "this machine keeps the records of an earlier run with that name, and its branch is gone"
     return None
+
+
+def abandoned(kept):
+    """Whether kept records are of a run that was stopped before a pull request: a bug nobody could
+    reproduce may be tried again. None when nothing is kept."""
+    if not kept.is_dir():
+        return None
+    state = read_json(kept / "run.json") or {}
+    return state.get("stage") == "stopped" and not state.get("pr")
 
 
 def exists(root, branch):
@@ -159,6 +168,15 @@ def refuse_foreign(path, root):
     raise SystemExit("autopilot does not touch %s: it %s. Move it away when nobody needs it, or give this project "
                      "a folder of its own: config.py write --from profile --set 'worktree_dir=\"~/%s-autopilot-2\"'"
                      % (path, what, root.name))
+
+
+def late_decisions(kept, records):
+    """What was decided after the last commit was kept on this machine: put it back."""
+    late, committed = kept / "decisions.md", records / "decisions.md"
+    if late.is_file() and committed.is_file():
+        text = late.read_text(encoding="utf-8")
+        if text.startswith(committed.read_text(encoding="utf-8")):
+            committed.write_text(text, encoding="utf-8")
 
 
 def ready_file(path):
@@ -256,13 +274,16 @@ def cmd_start(a, profile, root):
     if not stop:
         catch_up(root, path, branch)
     records, kept = run_folders(profile, root, path, a.slug)
-    if kept.is_dir() and not records.exists():
-        shutil.copytree(kept, records)  # feedback on an earlier run starts from its documents
-    take_over(a.slug)
+    if kept.is_dir() and resumed:
+        if not records.exists():
+            shutil.copytree(kept, records)  # feedback on an earlier run starts from its documents
+        else:
+            late_decisions(kept, records)
+    run = take_up(records)
     setup = prepare(profile, root, path)
     # When the work so far is there, what is wrong does not stop it: the run goes as far as it can.
     emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root), "resumed": resumed,
-          "setup": setup, "language": a.language, "tell_the_user": stop + know})
+          "run": str(records) if run else None, "stage": run and run["stage"], "setup": setup, "language": a.language, "tell_the_user": stop + know})
 
 
 def run_folders(profile, root, path, slug):
@@ -305,11 +326,15 @@ def cmd_finish(a, profile, root):
         raise SystemExit("the shell stands in %s, the folder to remove, and could run nothing after that. First, as a "
                          "command of its own: cd %s" % (path, shlex.quote(str(root))))
     branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=path, check=False)
-    runs = "%s/runs/" % (profile.get("output_dir") or ".autopilot").strip("/")
-    # The run's own state changes when it is marked done, after the last push; committing it
-    # would start CI again for nothing, so it does not count as unsaved work.
-    dirty = [line for line in git("status", "--porcelain", "-uall", cwd=path, check=False).splitlines()
-             if not line.split(None, 1)[-1].strip('"').startswith(runs)]
+    records, kept = run_folders(profile, root, path, a.slug)
+    # The run's own state changes when it is marked done, after the last push; committing it would start
+    # CI again for nothing, so it does not count as unsaved work. Nor does a decision made that late: it
+    # is kept on this machine. Anything else of the run (a plan, a story) should have been committed.
+    changed = [line.split(None, 1)[-1].strip('"') for line in git(
+        "-c", "core.quotePath=false", "status", "--porcelain", "-uall", cwd=path, check=False).splitlines()]
+    own = records_path(profile, a.slug)
+    dirty = [f for f in changed if f not in (own + "/run.json", own + "/decisions.md")]
+    is_late = own + "/decisions.md" in changed
     ahead = unpushed(path)
     if ahead and not dirty:
         # GitHub removes a merged branch, and then its commits look as if nobody had them.
@@ -318,9 +343,10 @@ def cmd_finish(a, profile, root):
         ahead = 0 if merged(root, profile, a.slug, branch, base) else ahead
     if (dirty or ahead) and not a.force:
         raise SystemExit("worktree %s has %s; push it or pass --force" % (
-            path, "uncommitted changes" if dirty else "%d unpushed commit(s)" % ahead))
-    records, kept = run_folders(profile, root, path, a.slug)
-    if records.is_dir() and profile.get("commit_artifacts") is False:
+            path, "changes that are not committed (%s)" % ", ".join(dirty[:5]) if dirty else "%d unpushed commit(s)" % ahead))
+    if a.delete_branch:
+        shutil.rmtree(kept, ignore_errors=True)  # nothing is left to go on with
+    elif records.is_dir() and (is_late or profile.get("commit_artifacts") is False):
         shutil.rmtree(kept, ignore_errors=True)
         shutil.copytree(records, kept, ignore=shutil.ignore_patterns("tmp"))
     git("worktree", "remove", "--force", str(path), cwd=root)
@@ -328,6 +354,8 @@ def cmd_finish(a, profile, root):
     if a.delete_branch and branch and branch != "HEAD":
         git("branch", "-D", branch, cwd=root, check=False)
     print("removed %s%s" % (path, " and branch " + branch if a.delete_branch else ""))
+    if is_late and not a.delete_branch:
+        print("decisions made after the last commit are in %s; the pull request should name them" % (kept / "decisions.md"))
 
 
 def cmd_list(a, profile, root):
