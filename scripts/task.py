@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import common_dir, emit, git, load_profile, main_root, slug  # noqa: E402
+from common import common_dir, current_branch, emit, git, load_profile, main_root, slug  # noqa: E402
 from scan import gh_json  # noqa: E402
 from tickets import take_over  # noqa: E402
 
@@ -110,6 +110,11 @@ def cmd_start(a, profile, root):
         refuse_merged(a, profile, root, branch, base, path)
     take_over(a.slug)
     if path.exists():
+        there = current_branch(path)
+        if there and there != branch:
+            raise SystemExit("autopilot did not start %s: its folder %s belongs to another task, on branch %s. To go on "
+                             "with that task add --branch %s; for new work choose another slug" % (
+                                 a.slug, path, there, shlex.quote(there)))
         # The work so far is there: say what is wrong, and let the run go as far as it can.
         emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root), "resumed": True,
               "tell_the_user": stop + know})
