@@ -365,5 +365,27 @@ class LeavingTest(LifeTestCase):
         self.assertIn("late", (path / ".autopilot/runs/login/decisions.md").read_text())
 
 
+class RouteTest(LifeTestCase):
+    def view(self):
+        return json.loads((self.state / "flights/s-1.json").read_text())["view"]
+
+    def test_a_route_holds_when_only_ci_is_left(self):
+        self.set("ci.wait_for_checks=true")
+        self.t("route", "--stop", "fix-1=One", "--stop", "fix-2=Two", "--stop", "fix-3=Three")
+        paths = {}
+        for n in "123":
+            paths[n], _ = self.new("fix-" + n, "fix")
+        self.t("stage", "pr", "--pr", "1", "--next", "CI", cwd=paths["1"])
+        self.assertEqual((self.view()["phase"], [s["state"] for s in self.view()["stops"]]),
+                         ("fly", ["ahead", "now", "ahead"]))
+        self.t("stage", "pr", "--pr", "2", "--next", "CI", cwd=paths["2"])
+        self.t("stage", "stopped", "--note", "x", cwd=paths["3"])
+        self.assertEqual((self.view()["phase"], [s["state"] for s in self.view()["stops"]]),
+                         ("hold", ["now", "ahead", "skipped"]))
+        for n in "12":
+            self.t("stage", "done", cwd=paths[n])
+        self.assertEqual(self.view()["phase"], "landed")
+
+
 if __name__ == "__main__":
     unittest.main()

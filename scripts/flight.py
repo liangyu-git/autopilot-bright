@@ -111,20 +111,24 @@ def draw(flight):
     if len(flight["route"]) > 1 or (main and main["mode"] == "fix" and len(runs) > 1):
         named = [r["id"] for r in flight["route"]]
         stops = flight["route"] + [{"id": s, "name": s} for s in flight["runs"] if s not in named]
-        flying = False
+        left = [s["id"] for s in stops if (flight["runs"].get(s["id"]) or {}).get("stage") not in ENDED]
+        open_runs = [i for i in left if i in flight["runs"]]
+        # The plane is where somebody works; a pull request that waits for CI waits beside it.
+        working = [i for i in open_runs if not waits_for_ci(flight, flight["runs"][i])]
+        current = (working or open_runs or [None])[0]
         for stop in stops:
             run = flight["runs"].get(stop["id"])
-            state = "ahead" if not run else {"done": "done", "stopped": "skipped"}.get(run["stage"], "now")
-            if state == "now":
-                state, flying = ("ahead" if flying else "now"), True
-                if state == "now":
-                    view.update(stage=run["stage"], since=run["since"], leg=list(DIRECT.get(run["stage"], (0.1, 0.5))))
+            state = "ahead" if not run else {"done": "done", "stopped": "skipped"}.get(run["stage"], "ahead")
+            if stop["id"] == current:
+                state = "now"
+                view.update(stage=run["stage"], since=run["since"], leg=list(DIRECT.get(run["stage"], (0.1, 0.5))))
             elif flight["landed"] and state == "ahead":
                 state = "skipped"
             view["stops"].append({"name": stop["name"], "state": state})
         view["pr"] = None
         is_end = flight["landed"] or all(s["state"] in ("done", "skipped") for s in view["stops"])
-        view["phase"] = "landed" if is_end else "fly"
+        is_holding = open_runs and not working and len(open_runs) == len(left)
+        view["phase"] = "landed" if is_end else "hold" if is_holding else "fly"
         return view
 
     stories = main["stories"] if main else []
@@ -142,13 +146,17 @@ def draw(flight):
         view["leg"] = list(DIRECT.get(stage, (0, 0.1)))
         if main and main["mode"] == "full" and stage in BEFORE_STORIES + ("build",):
             view["phase"] = "gate"
-    if stage == "ci" or (stage == "pr" and view["pr"] and flight["waits_for_ci"]):
+    if main and waits_for_ci(flight, main):
         view["phase"] = "hold"
     if stage in ENDED:
         view["phase"] = "landed" if stage == "done" else "stopped"
         if stage == "stopped" and view["stops"]:
             view["leg"] = [0.5, 0.5]
     return view
+
+
+def waits_for_ci(flight, run):
+    return run["stage"] == "ci" or bool(run["stage"] == "pr" and run["pr"] and flight["waits_for_ci"])
 
 
 def doing(state):
