@@ -47,9 +47,12 @@ def folder():
     return common_dir() / "autopilot" / "flights"
 
 
+def session_file(session):
+    return folder() / (session + ".json") if re.fullmatch(r"[\w-]+", session or "") else None
+
+
 def flight_file():
-    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    return folder() / (session + ".json") if re.fullmatch(r"[\w-]+", session) else None
+    return session_file(os.environ.get("CLAUDE_CODE_SESSION_ID"))
 
 
 def now_ms():
@@ -232,25 +235,48 @@ def route(stops, language):
 
 
 def adopt(session, slug):
-    """Another session goes on with a run: its strip comes along, so none is left behind."""
+    """Another session goes on with a run: its strip comes along. The session it leaves keeps its own flight
+    while it still conducts another run."""
     def move():
-        path, old = flight_file(), folder() / ("%s.json" % session)
-        with locked(old):
-            theirs = read(old)
+        path, old = flight_file(), session_file(session)
+        with locked(folder() / "any"):
+            theirs = read(old) if old else None
             if not path or not theirs or slug not in theirs["runs"]:
                 return
             mine = read(path)
-            if not mine or (mine.get("view") or {}).get("phase") in ("landed", "stopped"):
+            is_flying = mine and (mine.get("view") or {}).get("phase") not in ("landed", "stopped")
+            others = any(r["stage"] not in ENDED for s, r in theirs["runs"].items() if s != slug)
+            if not is_flying and not others:
                 os.replace(old, path)
                 return
-            # This session flies already: touch() adds the run to its own flight.
-            del theirs["runs"][slug]
-            if theirs["runs"]:
-                refresh(theirs)
-                write(old, theirs)
-            else:
-                old.unlink()
+            if not is_flying:
+                mine = dict(theirs, started=now_ms(), route=[], runs={}, landed=False, event=None)
+            mine["runs"][slug] = theirs["runs"][slug]
+            refresh(mine)
+            write(path, mine)
+            drop(old, theirs, slug)
     quietly(move)
+
+
+def leave(session, slug):
+    """A run is over without a landing: its folder was removed."""
+    def out():
+        path = session_file(session)
+        with locked(folder() / "any"):
+            flight = read(path) if path else None
+            if flight and slug in flight["runs"]:
+                drop(path, flight, slug)
+    quietly(out)
+
+
+def drop(path, flight, slug):
+    del flight["runs"][slug]
+    flight["route"] = [r for r in flight["route"] if r["id"] != slug]
+    if any(r["stage"] not in ENDED for r in flight["runs"].values()) or flight["route"]:
+        refresh(flight)
+        write(path, flight)
+    else:
+        path.unlink()
 
 
 def land():
