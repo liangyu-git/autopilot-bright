@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,7 +36,7 @@ def run(args, cwd=None, timeout=30):
 
 def gh_accounts():
     text = run(["gh", "auth", "status"])[1]
-    return list(dict.fromkeys(re.findall(r"account (\S+)", text)))
+    return list(dict.fromkeys(re.findall(r"Logged in to \S+ (?:account|as) (\S+)", text)))
 
 
 def permission(root, account=None):
@@ -171,6 +172,37 @@ def basics(root):
     return out
 
 
+# What the shell does by itself.
+BUILTIN = {"cd", "ssh", "export", "set", "unset", "test", "[", "true", "false", "echo", "exit", "exec", "ulimit", "umask", "wait"}
+
+
+def missing_tools(check, cwd):
+    """The programs a check starts that are not on this machine, as far as that can be told."""
+    from rehearse import split
+    out = []
+    for ways in split(check) or []:
+        try:
+            words = shlex.split(ways[-1])
+        except ValueError:
+            return out
+        tool = words[0] if words else ""
+        if tool in ("source", "."):
+            return out  # an environment of its own, with tools of its own
+        if tool == "cd":
+            cwd = cwd / "".join(words[1:2])
+        # What the setup of a task's worktree installs is not in this checkout yet.
+        is_local = "/" in tool and ((cwd / tool).exists() or tool.startswith(("vendor/", "node_modules/")))
+        if not tool or tool in BUILTIN or is_local:
+            continue
+        if not shutil.which(tool):
+            out.append(tool)
+        elif words[1:2] == ["-m"] and re.match(r"python3?$", tool) and run(
+                [tool, "-c", "import importlib.util, sys; sys.exit(not importlib.util.find_spec(sys.argv[1]))",
+                 "".join(words[2:3])], cwd=cwd if cwd.is_dir() else None)[0]:
+            out.append("".join(words[2:3]))
+    return list(dict.fromkeys(out))
+
+
 def profile_checks(root, profile):
     out = []
     found = profile_mod.problems(profile)
@@ -196,17 +228,7 @@ def profile_checks(root, profile):
                else Text("no check is set, so nothing proves that what a run builds works"),
                Text("/autopilot:init to name the command that tests this project"))
     for group in profile.get("verify") or []:
-        words = [w for w in (group.get("run") or "").split() if not re.match(r"^\w+=", w)]
-        tool = words[0] if words else ""
-        cwd = root / (group.get("cwd") or ".")
-        # What the setup of a task's worktree installs is not in this checkout yet.
-        local = "/" in tool and ((cwd / tool).exists() or tool.startswith(("vendor/", "node_modules/")))
-        is_missing = bool(tool) and not local and tool not in ("cd", "ssh") and not shutil.which(tool)
-        if not is_missing and words[1:2] == ["-m"] and re.match(r"python3?$", tool) and run(
-                [tool, "-c", "import importlib.util, sys; sys.exit(not importlib.util.find_spec(sys.argv[1]))",
-                 "".join(words[2:3])], cwd=cwd)[0]:
-            tool, is_missing = "".join(words[2:3]), True
-        if is_missing:
+        for tool in missing_tools(group.get("run") or "", root / (group.get("cwd") or ".")):
             result(out, "verify", "warn", Text("%s is not installed here, and the check \"%s\" uses it",
                                                    tool, group.get("run")),
                    Text("install %s, or /autopilot:init to change the check", tool))
