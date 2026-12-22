@@ -55,4 +55,7 @@ if ! find_uv; then
   exit 127
 fi
 export PYTHONDONTWRITEBYTECODE=1
+# uv puts its own Python first on the PATH. What the script starts, the project's tests for one, gets
+# the user's again (common.py).
+export AUTOPILOT_PATH="$PATH" AUTOPILOT_VIRTUAL_ENV="${VIRTUAL_ENV-}"
 run_uv "$here/$script" "$@"

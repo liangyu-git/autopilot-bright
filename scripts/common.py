@@ -12,6 +12,12 @@ import sys
 import unicodedata
 from pathlib import Path
 
+if "AUTOPILOT_PATH" in os.environ:  # set by `run`: what uv changed is for this process alone
+    os.environ["PATH"] = os.environ.pop("AUTOPILOT_PATH")
+    os.environ["VIRTUAL_ENV"] = os.environ.pop("AUTOPILOT_VIRTUAL_ENV", "")
+    if not os.environ["VIRTUAL_ENV"]:
+        del os.environ["VIRTUAL_ENV"]
+
 PROFILE_VERSION = 2  # 2: only the names and icons a person chose are in `team`
 SHARED_PROFILE = Path(".autopilot") / "profile.json"  # committed, for the whole team
 LOCAL_PROFILE = Path("autopilot") / "profile.json"  # inside the git common dir: every

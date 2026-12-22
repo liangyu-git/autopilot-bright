@@ -47,10 +47,13 @@ def worktrees(profile, root):
 def open_prs(root):
     if not shutil.which("gh"):
         return None
-    p = subprocess.run(["gh", "pr", "list", "--author", "@me", "--json",
-                        "number,title,headRefName,isDraft,url"], cwd=root,
-                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                       universal_newlines=True, timeout=20)
+    try:
+        p = subprocess.run(["gh", "pr", "list", "--author", "@me", "--json",
+                            "number,title,headRefName,isDraft,url"], cwd=root,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           universal_newlines=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return None
     if p.returncode:
         return None
     return json.loads(p.stdout or "[]")
