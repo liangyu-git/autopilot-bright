@@ -67,5 +67,31 @@ class HostRuleTest(unittest.TestCase):
             repo.close()
 
 
+class OneSuiteOnceTest(unittest.TestCase):
+    def verify(self, project, ci):
+        return [v["run"] for v in config.defaults({
+            "commands": [{"folder": ".", "commands": {"test": project}}],
+            "ci_steps": [{"cwd": ".", "run": ci}]})["verify"]]
+
+    def test_one_suite_written_two_ways_is_one_check(self):
+        for project, ci in (
+                ("python3 -m unittest discover -s tests -t .", "python -m unittest discover -s tests -v"),
+                ("python3 -m unittest discover -s tests", "python -m unittest discover -v -s tests"),
+                ("pytest", "python -m pytest -q"), ("python3 -m pytest", "pytest --verbose"),
+                ("go test ./...", "go test -v ./..."), ("npm run test", "npm test"),
+                ("mvn -q test", "mvn -B test"), ("./gradlew test", "./gradlew test --no-daemon")):
+            self.assertEqual(self.verify(project, ci), [project], ci)
+
+    def test_another_suite_stays_a_check_of_its_own(self):
+        for project, ci in (("pytest", "pytest tests/e2e"), ("npm run test", "npm run test:e2e"),
+                            ("python3 -m unittest discover -s tests", "python -m unittest discover -s checks"),
+                            ("make test", "docker run -v .:/app app test")):
+            self.assertEqual(self.verify(project, ci), [project, ci])
+
+    def test_installing_what_the_tests_need_is_no_check(self):
+        self.assertEqual(self.verify("pytest", "pip install -r requirements-test.txt"), ["pytest"])
+        self.assertEqual(self.verify("pytest", 'python -m pip install -e ".[test]"'), ["pytest"])
+
+
 if __name__ == "__main__":
     unittest.main()
