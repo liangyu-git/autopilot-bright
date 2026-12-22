@@ -7,6 +7,7 @@ it at the end); every run compares with it before it starts, see preflight().
 """
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -18,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import common_dir, emit, git, load_profile, main_root  # noqa: E402
+from common import common_dir, emit, git, load_profile, main_root, read_json, write_json  # noqa: E402
 import config as profile_mod  # noqa: E402
 from messages import Text, with_fix  # noqa: E402
 
@@ -110,6 +111,32 @@ def remember(root, state):
     path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
 
+def numbers(version):
+    """0.10.0 is later than 0.9.1; None for what is no version."""
+    return tuple(map(int, version.split("."))) if re.fullmatch(r"\d+(\.\d+)*", version or "") else None
+
+
+def newer_version(root):
+    """The version of the plugin that is out, when it is later than this one and not on this machine yet.
+    Asked, and so told, once a day in a project. Whatever goes wrong: None, a run does not wait for this."""
+    from status import PLUGIN_ROOT, plugin_version
+    asked = common_dir(root) / "autopilot" / "update.json"
+    today = datetime.date.today().isoformat()
+    if os.environ.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC") or (read_json(asked) or {}).get("asked") == today:
+        return None
+    try:
+        write_json(asked, {"asked": today})
+        home = json.loads((PLUGIN_ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["repository"]
+        code, text = run(["curl", "-fsSL", "--max-time", "3", home.replace(
+            "https://github.com/", "https://raw.githubusercontent.com/") + "/HEAD/.claude-plugin/plugin.json"], timeout=5)
+        latest = json.loads(text)["version"] if code == 0 else None
+        is_later = numbers(latest) and numbers(latest) > (numbers(plugin_version()) or ())
+        # Auto-update puts it beside this one, and the next start of Claude Code takes it.
+        return latest if is_later and not (PLUGIN_ROOT.parent / latest).exists() else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def preflight(root, profile, language="en"):
     """Run in seconds before a run starts: (what stops it, what the user should know).
     Both are sentences for the user, in their language, each with its fix."""
@@ -123,6 +150,12 @@ def preflight(root, profile, language="en"):
             tell(r["detail"], r["fix"], know if r["check"] == "github" else stop)
         elif r["state"] == "warn" and r["check"] == "verify":
             tell(r["detail"], r["fix"])
+    latest = None if stop else newer_version(root)
+    if latest:
+        tell(Text("autopilot %s is out", latest),
+             Text("when this run is over, in a terminal: claude plugin marketplace update autopilot-bright, then claude plugin "
+                  "update autopilot@autopilot-bright; start Claude Code again and type /autopilot:update. To get new versions "
+                  "by themselves: /plugin, Marketplaces, autopilot-bright, Turn on auto-update"))
     try:
         before = json.loads(snapshot_path(root).read_text(encoding="utf-8"))
     except (OSError, ValueError):

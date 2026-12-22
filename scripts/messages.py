@@ -13,6 +13,17 @@ CHINESE = {
     "%s. Fix: %s": ("%s。解決方法：%s", "%s。解决方法：%s"),
     "autopilot carries on, but look at this:": (
         "autopilot 會繼續執行，不過請留意以下事項：", "autopilot 会继续执行，不过请留意以下事项："),
+    # the plugin
+    "autopilot %s is out": ("autopilot 有新版本 %s", "autopilot 有新版本 %s"),
+    "when this run is over, in a terminal: claude plugin marketplace update autopilot-bright, then claude plugin "
+    "update autopilot@autopilot-bright; start Claude Code again and type /autopilot:update. To get new versions "
+    "by themselves: /plugin, Marketplaces, autopilot-bright, Turn on auto-update": (
+        "等這次執行結束，在終端機依序執行 claude plugin marketplace update autopilot-bright 和 claude plugin "
+        "update autopilot@autopilot-bright，再重新啟動 Claude Code，輸入 /autopilot:update。想自動更新的話：輸入 /plugin，"
+        "到 Marketplaces 選 autopilot-bright，再選 Turn on auto-update",
+        "等这次运行结束，在终端依次运行 claude plugin marketplace update autopilot-bright 和 claude plugin "
+        "update autopilot@autopilot-bright，再重新启动 Claude Code，输入 /autopilot:update。想自动更新的话：输入 /plugin，"
+        "到 Marketplaces 选 autopilot-bright，再选 Turn on auto-update"),
     # GitHub
     "can push and open pull requests": ("可以 push，也可以開 pull request", "可以 push，也可以创建 pull request"),
     "gh is not installed, so no run can open a pull request": (
@@ -152,5 +163,5 @@ def with_fix(detail, fix, language):
     told = say(Text("%s. Fix: %s", detail, fix), language)
     # A name keeps its spelling at the start of a sentence, and Chinese has no capitals to give.
     begins = getattr(detail, "english", detail)
-    is_name = begins.startswith("%") or begins.split(" ")[0] in ("gh", "git", "origin")
+    is_name = begins.startswith("%") or begins.split(" ")[0] in ("gh", "git", "origin", "autopilot")
     return told if is_name or is_chinese(language) else told[:1].upper() + told[1:]

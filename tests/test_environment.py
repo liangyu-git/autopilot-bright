@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from helpers import CONVENTIONAL, Repo
+from helpers import CONVENTIONAL, ROOT, Repo
 
 
 class PluginUpdateTest(unittest.TestCase):
@@ -47,6 +47,51 @@ class PluginUpdateTest(unittest.TestCase):
         self.repo.git("config", "user.email", "other@example.com")
         self.assertIn("The git email changed", self.told("one"))
         self.assertIn("The git email changed", self.told("two"))
+
+
+class NewVersionTest(unittest.TestCase):
+    """A curl of the test's own answers, and counts how often it is asked."""
+
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL)
+        self.repo.setup_profile(verify=[{"name": "t", "cwd": ".", "run": "true"}])
+        folder = self.repo.root.parent / "bin"
+        folder.mkdir()
+        self.curl, self.calls = folder / "curl", folder / "calls"
+        self.repo.env["PATH"] = "%s:%s" % (folder, self.repo.env["PATH"])
+        del self.repo.env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]
+
+    def tearDown(self):
+        self.repo.close()
+
+    def told(self, slug, answer, language="en"):
+        self.curl.write_text("#!/bin/sh\necho \"$@\" >> '%s'\n%s\n" % (self.calls, answer))
+        self.curl.chmod(0o755)
+        out = self.repo.script("task.py", "start", slug, "--language", language)
+        return [t for t in json.loads(out.stdout)["tell_the_user"] if "marketplace update" in t]
+
+    def next_day(self):
+        (self.repo.root / ".git/autopilot/update.json").write_text('{"asked": "2020-01-01"}')
+
+    def test_a_new_version_is_told_once_a_day(self):
+        out = "echo '{\"version\": \"999.10.0\"}'"
+        self.assertTrue(self.told("a", out)[0].startswith("autopilot 999.10.0 is out. Fix: "))
+        self.assertEqual(self.told("b", out), [])
+        self.assertEqual(len(self.calls.read_text().splitlines()), 1)
+        self.next_day()
+        self.assertIn("autopilot 有新版本 999.10.0", self.told("c", out, "zh-Hant")[0])
+
+    def test_nothing_is_said_and_nothing_stops_without_one(self):
+        mine = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())["version"]
+        for number, answer in enumerate(("echo '{\"version\": \"%s\"}'" % mine, "echo '{\"version\": \"0.0.9\"}'", "exit 6", "echo '<html>'",
+                                         "echo '[]'", "echo '{\"version\": \"../9\"}'", "echo '{\"version\": 9}'")):
+            self.assertEqual(self.told("s%d" % number, answer), [], answer)
+            self.next_day()
+
+    def test_nobody_is_asked_where_such_traffic_is_off(self):
+        self.repo.env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        self.assertEqual(self.told("a", "echo '{\"version\": \"999.0.0\"}'"), [])
+        self.assertFalse(self.calls.exists())
 
 
 class NoCheckTest(unittest.TestCase):
