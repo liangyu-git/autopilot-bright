@@ -1,0 +1,53 @@
+"""What a run is told about its surroundings: changes in the repository, not in the plugin."""
+
+import json
+import unittest
+
+from helpers import CONVENTIONAL, Repo
+
+
+class PluginUpdateTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL, {"package.json": '{"scripts": {"test": "true"}}'})
+        self.repo.setup_profile()
+        self.repo.script("doctor.py", "--remember")
+        self.file = self.repo.root / ".git/autopilot/environment.json"
+
+    def tearDown(self):
+        self.repo.close()
+
+    def remembered(self, **changes):
+        """The state as an earlier plugin kept it, which read the repository in another way."""
+        data = dict(json.loads(self.file.read_text()), **changes)
+        self.file.write_text(json.dumps({k: v for k, v in data.items() if v is not None}))
+
+    def told(self, slug):
+        return " ".join(json.loads(self.repo.script("task.py", "start", slug).stdout)["tell_the_user"])
+
+    def test_a_new_plugin_version_is_no_change_in_the_repository(self):
+        for number, plugin in enumerate((None, "0.0.1")):
+            self.remembered(plugin=plugin, commands="read another way", hooks="read another way")
+            self.assertNotIn("changed since init", self.told("after-update-%d" % number))
+        (self.repo.root / "package.json").write_text('{"scripts": {"test": "true", "lint": "true"}}')
+        self.assertIn("test commands or CI changed", self.told("later"), "what changes after that is told again")
+
+    def test_a_hook_the_old_version_missed_is_told_without_calling_it_new(self):
+        settings = self.repo.root / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text(json.dumps({"hooks": {"PreToolUse": [
+            {"matcher": "Bash.*", "hooks": [{"type": "command", "command": "exit 2"}]}]}}))
+        self.remembered(plugin="0.0.1")
+        for slug in ("one", "two"):
+            text = self.told(slug)
+            self.assertIn("hooks stop a run at", text)
+            self.assertNotIn("changed since init", text)
+
+    def test_the_email_is_still_compared_after_an_update(self):
+        self.remembered(plugin="0.0.1")
+        self.repo.git("config", "user.email", "other@example.com")
+        self.assertIn("The git email changed", self.told("one"))
+        self.assertIn("The git email changed", self.told("two"))
+
+
+if __name__ == "__main__":
+    unittest.main()
