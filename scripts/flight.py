@@ -297,7 +297,7 @@ def rest(session, is_resting):
         if not path or not path.is_file():
             return
         with locked(path):
-            flight = read(path)
+            flight = read_json(path)
             if flight and flight.get("resting", False) != is_resting:
                 write(path, dict(flight, resting=is_resting))
     quietly(note)
