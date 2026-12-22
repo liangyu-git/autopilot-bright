@@ -280,11 +280,12 @@ export const work = (flight: Flight): string | undefined => {
   return `${clean(flight.team[view.role] ?? flight.captain)} · ${doing}${current ? ` · ${cut(clean(current.name), 24)}` : ''}`
 }
 
-/** The captain's word as a run takes off, in the language of the request. */
-export const announcement = (request: string, captain = 'Bright'): { label: string; text: string } => {
+/** The captain's word as a run takes off, in the language of the request; by name when the user gave one. */
+export const announcement = (request: string, name = ''): { label: string; text: string } => {
+  const captain = name === 'Captain' ? '' : name
   const words = wordsFor(languageOf(request))
 
-  return { label: fill(words.captain, { captain }), text: fill(words.welcome, { captain }) }
+  return { label: fill(words.captain, { captain }).trim(), text: fill(words.welcome, { captain }) }
 }
 
 /** Characters that only Simplified Chinese has; scripts/flight.py has the same ones. */

@@ -31,8 +31,8 @@ const TYPING = 8
 const at = (from, frames) => Array.from({ length: frames }, (_, i) => from + i)
 
 const flightOf = (language, view, more = {}) => ({
-  version: 1, started: START, updated: START, language, words: {}, still: false, captain: 'Bright', checks: [],
-  team: { pm: '🧭 Nora', po: '📋 Iris', dev: '💻 Jack', reviewer: '🔍 Charlie', captain: '🛫 Bright' },
+  version: 1, started: START, updated: START, language, words: {}, still: false, captain: 'Captain', checks: [],
+  team: { pm: '🧭 PM', po: '📋 PO', dev: '💻 Developer', reviewer: '🔍 Reviewer', captain: '🛫 Captain' },
   ...more,
   view: { stops: [], phase: 'fly', stage: 'build', role: 'dev', since: START, leg: [0.05, 0.6], waiting: 0, pr: null, note: '', ...view },
 })

@@ -102,14 +102,14 @@ const fly = async ($: EngineInterface) => {
   $.ui.invalidate('ui.render')
 }
 
-/** The captain's name from the clone's profile, else the default. */
-const captain = async ($: EngineInterface): Promise<string> => {
+/** The name the user gave the captain, from the clone's profile. */
+const captain = async ($: EngineInterface): Promise<string | undefined> => {
   try {
     const profile = JSON.parse(await $.fs.read(file!.replace(/flights\/[^/]+$/, 'profile.json')))
 
-    return String(profile.team?.captain?.name ?? 'Bright')
+    return profile.team?.captain?.name
   } catch {
-    return 'Bright'
+    return undefined
   }
 }
 

@@ -12,24 +12,24 @@ import sys
 import unicodedata
 from pathlib import Path
 
-PROFILE_VERSION = 1
+PROFILE_VERSION = 2  # 2: only the names and icons a person chose are in `team`
 SHARED_PROFILE = Path(".autopilot") / "profile.json"  # committed, for the whole team
 LOCAL_PROFILE = Path("autopilot") / "profile.json"  # inside the git common dir: every
 # worktree of the clone sees it, and git never commits it
 
-# Role -> default name and icon. Icons are single code points with default emoji
+# Role -> what it is called, its job unless the user gives it a name, and its icon. Icons are single code points with default emoji
 # presentation and East Asian width W, so every terminal gives them two columns
 # (an icon followed by U+FE0F, such as the airplane, is one column in some terminals).
 TEAM = {
-    "captain": {"name": "Bright", "icon": "\U0001F6EB", "does": "conducts the run, keeps its state, opens the pull request"},
-    "pm": {"name": "Nora", "icon": "\U0001F9ED", "does": "writes the PRD and decides scope"},
-    "advisor": {"name": "Hugo", "icon": "\U0001F989", "does": "critiques the PRD against what the product already does; decides nothing"},
-    "po": {"name": "Iris", "icon": "\U0001F4CB", "does": "splits the work into epics and stories, replans when a change lands"},
-    "ux": {"name": "Mia", "icon": "\U0001F3A8", "does": "decides screens, interaction and copy"},
-    "architect": {"name": "Vivianne", "icon": "\U0001F4D0", "does": "decides technical design, APIs and data"},
-    "dev": {"name": "Jack", "icon": "\U0001F4BB", "does": "builds each story with its tests"},
-    "reviewer": {"name": "Charlie", "icon": "\U0001F50D", "does": "reviews every change independently"},
-    "qa": {"name": "Sam", "icon": "\U0001F41E", "does": "reproduces bugs, finds root causes, proves fixes"},
+    "captain": {"name": "Captain", "icon": "\U0001F6EB", "does": "conducts the run, keeps its state, opens the pull request"},
+    "pm": {"name": "PM", "icon": "\U0001F9ED", "does": "writes the PRD and decides scope"},
+    "advisor": {"name": "Advisor", "icon": "\U0001F989", "does": "critiques the PRD against what the product already does; decides nothing"},
+    "po": {"name": "PO", "icon": "\U0001F4CB", "does": "splits the work into epics and stories, replans when a change lands"},
+    "ux": {"name": "UX Designer", "icon": "\U0001F3A8", "does": "decides screens, interaction and copy"},
+    "architect": {"name": "Architect", "icon": "\U0001F4D0", "does": "decides technical design, APIs and data"},
+    "dev": {"name": "Developer", "icon": "\U0001F4BB", "does": "builds each story with its tests"},
+    "reviewer": {"name": "Reviewer", "icon": "\U0001F50D", "does": "reviews every change independently"},
+    "qa": {"name": "QA", "icon": "\U0001F41E", "does": "reproduces bugs, finds root causes, proves fixes"},
 }
 
 

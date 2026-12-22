@@ -1,6 +1,6 @@
 # How the reviewer reviews
 
-The reviewer (default 🔍 Charlie) never reviews from the conversation that wrote the code: the
+The reviewer (🔍) never reviews from the conversation that wrote the code: the
 review runs in a fresh subagent so it is not anchored on the author's reasoning.
 
 1. Write the diff to the run folder's `tmp/`, which is never committed:

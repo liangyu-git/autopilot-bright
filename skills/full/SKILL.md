@@ -9,7 +9,7 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
 Read `{refs}/rules.md` first and check that this is the right place (its first section), then
 `{refs}/team.md`, `{refs}/unattended.md` and `{refs}/review.md`. Follow them the whole way.
-Prefix every message with the role speaking (`📋 Iris: ...`).
+Prefix every message with the role speaking (`📋 PO: ...`).
 
 **State lives on disk.** After every stage:
 `tickets.py stage <name> --stdin (next: the next concrete step)`, commit the run folder, push (rules §2). When the session restarts or the context was compacted, find the run

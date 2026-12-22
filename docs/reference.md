@@ -17,19 +17,19 @@ autopilot is one plugin and needs no other skills or frameworks. Its skills are 
 
 ## The team
 
-| Role | Default | Owns |
-|---|---|---|
-| Captain | 🛫 Bright | The run: stages, state, the pull request, the report |
-| Product manager | 🧭 Nora | The PRD (the written plan) and scope |
-| Product advisor | 🦉 Hugo | A critique of each PRD against the product as it exists; decides nothing |
-| Product owner | 📋 Iris | Epics, stories, acceptance criteria, replanning |
-| UX designer | 🎨 Mia | Screens, states, interaction, copy |
-| Architect | 📐 Vivianne | Technical design, APIs, data, shared code |
-| Developer | 💻 Jack | Each story and its tests |
-| Reviewer | 🔍 Charlie | An independent review of every change |
-| QA | 🐞 Sam | Reproducing bugs, root causes, proving fixes |
+| Role | Owns |
+|---|---|
+| 🛫 Captain | The run: stages, state, the pull request, the report |
+| 🧭 PM (product manager) | The PRD (the written plan) and scope |
+| 🦉 Advisor | A critique of each PRD against the product as it exists; decides nothing |
+| 📋 PO (product owner) | Epics, stories, acceptance criteria, replanning |
+| 🎨 UX Designer | Screens, states, interaction, copy |
+| 📐 Architect | Technical design, APIs, data, shared code |
+| 💻 Developer | Each story and its tests |
+| 🔍 Reviewer | An independent review of every change |
+| 🐞 QA | Reproducing bugs, root causes, proving fixes |
 
-Rename any of them at `init`. Icons are single emoji that every terminal draws two columns wide; `icons: ascii` shows `[Name]` instead.
+Roles go by their job. To give them names, say so to `init`: `/autopilot:init captain=Ava, dev=Kim 🦊`. Icons are single emoji that every terminal draws two columns wide; `icons: ascii` shows `[Name]` instead.
 
 When a step would ask you something, the role that owns that kind of decision decides, and the decision goes into the run's decisions log. The pull request lists every decision, the ones a person should confirm first.
 
@@ -48,7 +48,7 @@ Every project is set up once, by you: a run in a project without a setup stops a
 
 1. use the detected settings as shown, or review them;
 2. the branch names autopilot uses (for example `dev/{user}/autopilot-{slug}`);
-3. the default team, or your own names;
+3. the roles by their job, or names you give them;
 4. whether to add the narrow permission rules that let runs go without prompts.
 
 Then it checks the machine and offers to fix what is missing: the commit email, a GitHub account that can write here (for this project only, or the whole machine), a tool your tests need. It ends when runs can go, or says what is left.
@@ -66,7 +66,7 @@ Things change later. Every run first checks, in a few seconds, what it depends o
 - **A stop is a story** (a bug, in `fix`); one change without stories is a direct flight. The plane passes a stop only when the work is done; in between it only creeps on, because nobody knows how long a story takes.
 - **Turbulence**: a check failed and is being fixed. **Holding**: waiting for CI, with the time. **✕ (skipped)**: a part that needs something from you; the run flew on and the report says what to send. **🔔**: decisions the team made that a person should confirm; the run does not wait for them.
 - **Paused**: you interrupted it or an error ended the turn; it says what to type to go on.
-- The line that animates while Claude works names who is at it: `💻 Jack · building · import…`.
+- The line that animates while Claude works names who is at it: `💻 Developer · building · import…`.
 - **It waits for you.** After landing it stays until you have seen it and sent a message. When the window was in the background, the applause waits too.
 - It never changes your `statusLine` setting, gives way when your own lines fill the space, and fits any width. It moves to the session that goes on with the run.
 - It speaks English, Traditional Chinese and Simplified Chinese; for any other language it uses English. More languages come once a native reader has reviewed every phrase.
@@ -98,7 +98,7 @@ Things change later. Every run first checks, in a few seconds, what it depends o
 | `ci` | Whether to wait for the checks, a command of your own, the longest wait |
 | `worktree_dir`, `worktree_setup`, `worktree_copy` | Where tasks are built, what is installed there, which untracked files are copied in |
 | `docs_to_update` | Documents to keep in step with the code |
-| `team`, `icons` | Names and icons, or `ascii` |
+| `team`, `icons` | Names and icons you gave the roles (nothing is saved while they go by their job), or `ascii` |
 | `output_dir`, `commit_artifacts` | Where the records are, and whether they go into the pull request |
 | `goal` | Keep going until done, and the most times without progress |
 | `token_saver` | When to compact, in percent; 0 is off |
