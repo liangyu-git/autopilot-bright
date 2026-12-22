@@ -32,6 +32,10 @@ TEAM = {
     "qa": {"name": "QA", "icon": "\U0001F41E", "does": "reproduces bugs, finds root causes, proves fixes"},
 }
 
+# What the roles were called up to 0.3.2, saved in every profile although nobody chose it.
+OLD_NAMES = {"captain": "Bright", "pm": "Nora", "advisor": "Hugo", "po": "Iris", "ux": "Mia",
+             "architect": "Vivianne", "dev": "Jack", "reviewer": "Charlie", "qa": "Sam"}
+
 
 def icon_ok(icon):
     """Whether an icon takes two columns in every terminal."""
@@ -103,15 +107,40 @@ def profile_paths(start=None):
     }
 
 
+def own_name(start=None):
+    """A name for {user} on a machine that keeps none: it is never the team's to say."""
+    first = git("config", "user.name", cwd=start, check=False).split(" ")[0].lower()
+    return re.sub(r"[^\w.-]+", "", first).strip(".-") or "me"
+
+
+def read_profile(path):
+    """One profile file, without the names of the roles that nobody chose; None when there is no file."""
+    if not path.is_file():
+        return None
+    profile = json.loads(path.read_text(encoding="utf-8"))
+    if profile.get("version", 1) < 2 and isinstance(profile.get("team"), dict):
+        for role, entry in profile["team"].items():
+            if isinstance(entry, dict) and entry.get("name") == OLD_NAMES.get(role):
+                entry.pop("name", None)
+    return profile
+
+
+def join_teams(first, second):
+    """The names and icons of two teams; the second wins."""
+    return {role: dict(first.get(role) or {}, **(second.get(role) or {})) for role in [*first, *(r for r in second if r not in first)]}
+
+
 def load_profile(start=None, required=True):
-    """The local profile over the shared one, key by key at the top level."""
+    """The local profile over the shared one, key by key at the top level; the team role by role."""
     paths = profile_paths(start)
     merged, found = {}, []
     for scope in ("shared", "local"):
-        path = paths[scope]
-        if path.is_file():
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
+        data = read_profile(paths[scope])
+        if data is not None:
+            if scope == "shared":
+                data.pop("user", None)
+            if merged.get("team") and data.get("team"):
+                data["team"] = join_teams(merged["team"], data["team"])
             merged.update(data)
             found.append(scope)
     if not found:
@@ -123,6 +152,7 @@ def load_profile(start=None, required=True):
                 "its /autopilot command. Never set it up for them." % main_root(start)
             )
         return None
+    merged.setdefault("user", own_name(start))
     merged["_scopes"] = found
     return merged
 
