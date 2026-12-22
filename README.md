@@ -151,7 +151,8 @@ ones a person should confirm first.
   way.
 - **Heavy work in subagents.** Each story's build, each review and each critique runs in a
   subagent that returns a short summary, so the conductor's context stays small.
-- **No terminal at all:** `claude -p "/autopilot:full <idea>" --permission-mode auto`.
+- **No terminal at all:** `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/autopilot:full <idea>" --permission-mode auto`.
+  The setting lets Claude Code wait for a subagent that builds longer than ten minutes.
 
 ## Develop
 

@@ -82,6 +82,11 @@ Every document and record lives in files, so the conversation never has to carry
 - Hold no file contents, diffs or logs in the conversation longer than the step that needs them.
   Show only the tail of long output (`| tail -40`). Heavy work (building a story, a review, a
   critique) runs in a subagent that returns a short summary.
+- **Waiting for a subagent.** Claude Code runs it in the background and wakes the session with its
+  report. Start it, end the turn with one line saying who is at work, and take the next step when the
+  report is there. Meanwhile do not poll it, guess its result, do its work or change its files; the
+  plugin lets the session rest while it works. A step that says "in a subagent" is over only when
+  its report is in. A subagent that ended without a usable report: start it once more, then do the step yourself.
 - Enter the task worktree with `cd <task worktree>` as a command of its own; the shell stays there.
   When a result says the shell was reset, or after a subagent, `cd` again the same way before the
   next command. Never `cd ... && git ...`: Claude Code asks a person about that form.
@@ -133,8 +138,8 @@ know is not invented:
   Read the output; a passing claim needs a passing run.
 - When `ci.command` is set, run it once on the final head. When `ci.wait_for_checks` is true,
   wait for the pull request's checks: `sh {scripts}/run checks.py <n>` in the worktree, started in
-  the background (`run_in_background`), because it lasts as long as the CI does. Then end the turn:
-  Claude is woken when it ends. Exit code 0: passed. 1: failed, with the names and links
+  the background (`run_in_background`, with `timeout` at `ci.timeout_minutes` in milliseconds: without
+  a terminal, Claude Code stops it after 10 minutes otherwise). Then end the turn: Claude is woken when it ends. Exit code 0: passed. 1: failed, with the names and links
   (`gh run view <run> --log-failed | tail -60` shows why). 3: this repository ran no check here; say so
   in the pull request, it is no failure. 4: over `ci.timeout_minutes`; report it as still running.
   5: it says what is wrong. Never use `gh pr checks --watch`: right after a push it fails, or
