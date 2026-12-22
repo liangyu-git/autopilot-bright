@@ -110,7 +110,7 @@ One row above your own status line, only while a run is open:
 | `✕` (skipped) | This part needs something from you. The rest flew on, and the report says what it needs from you. |
 | `🔔` | Decisions the team made and you may want to confirm. The run does not wait for them. |
 | paused | You interrupted it, or an error did. Type `continue`. |
-| stopped, needs you | It cannot go on without you. The reason stands behind it, and the report gives the line to type. |
+| stopped, needs you | It cannot go on without you. The reason is shown beside it, and the report gives the line to type. |
 
 The plane speaks English and Chinese; reports and messages come in the language you write in. To turn it off: `/autopilot:init turn off the plane`.
 

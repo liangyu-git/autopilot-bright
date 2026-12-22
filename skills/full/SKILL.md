@@ -119,7 +119,7 @@ Input: the pull request (number or link) plus what changed: review comments on i
 the user overrode ("D-4 should be X"), a changed requirement.
 
 1. Resume as in Stage 0, with the pull request's slug: the run is at stage `change` now. Then
-   `sh {scripts}/run task.py rebase <slug>`.
+   `sh {scripts}/run task.py rebase`.
 2. Collect the feedback: the user's message, and `sh {scripts}/run comments.py <n>` (reviews, comments,
    comments on single lines). Weigh it as rules §3 says; `gh pr view <n> --json body` shows what the pull request says now.
 3. The owner of each point decides (team.md); an overridden decision is logged as a new decision

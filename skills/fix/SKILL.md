@@ -28,7 +28,7 @@ not a bug, duplicate, won't fix, or "found, not filed".
 `gh pr list --head <fix branch> --state all --json number,state,isDraft,reviewDecision,reviewRequests,url`, for an open one
 `sh {scripts}/run comments.py <n>` (reviews, comments, comments on single lines), and once `sh {scripts}/run task.py list`:
 a bug whose task is there keeps its slug and its id (rules, "The slug")
-(when `gh` cannot open the repository, `git ls-remote --heads origin <fix branch>` tells whether
+(when `gh` cannot open the repository, `git ls-remote --heads origin refs/heads/<fix branch>` tells whether
 the branch exists).
 - merged or closed: skip;
 - open, but its run did not get to the end: it is still a draft, or its task folder is still in the list (a
@@ -95,7 +95,7 @@ yours, for each pull request as soon as its report is in; step 5 starts when eve
 ## 4. Address a review on a fix pull request
 
 1. Step 3.1 reopens the branch with its run, now at stage `change`, and its own base. Then
-   `sh {scripts}/run task.py rebase fix-<id>`.
+   `sh {scripts}/run task.py rebase`.
 2. Read every review and comment, those on single lines too: `sh {scripts}/run comments.py <n>`, and
    `gh pr diff <n>`. Weigh them as rules §3 says. Each point: fix it, or answer why not (the owner decides, logged).
 3. Verify, review the new commits, `tickets.py stage pr --pr <n> --next "Answer the review of #<n>, then CI"`, commit the run

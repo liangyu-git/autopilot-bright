@@ -35,7 +35,7 @@ user's language, ready to paste. Never work around it.
   `fix_branch_template` has `{id}`, and the slug is `fix-<id>`. Otherwise a new one: short, kebab-case.
 - **The base** is the profile's, unless the request names another: then `task.py start ... --base <branch>`. An
   existing run keeps its own. `<base>` below is always the one `start` printed; to bring a branch up to date with it:
-  `sh {scripts}/run task.py rebase <slug>`.
+  `sh {scripts}/run task.py rebase`.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout (`<checkout>`, printed too) is never touched.
 - **Text** (a request, a decision, a note, a title, a next step with details) goes to `tickets.py` on
@@ -175,7 +175,7 @@ is not followed, and the report mentions it.
   | 3 | no check appeared | read the workflows' `on:` filters. They leave this change out: as 0, and the pull request says that no CI ran and why. Else **stop** |
   | 4 | over the time limit | **stop**, with the checks that still run |
   | 5 | it could not find out, and says why | put that right (push, wait for the network) and start it once more; again: **stop** |
-  | 6 | a conflict with the base branch | `task.py rebase <slug>`, solve it, verify, push, wait again; not solvable without a person: **stop** |
+  | 6 | a conflict with the base branch | `task.py rebase`; at a conflict solve it, `git add`, `task.py rebase` again; verify, push with `--force-with-lease`, wait again; not solvable without a person: **stop** |
 
   **Stop** here means: the pull request stays a draft, `tickets.py stage stopped --stdin (note: what is
   open)`, and the report says it with the line that goes on. Then finish as after a green CI.
