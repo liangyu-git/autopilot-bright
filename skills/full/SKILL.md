@@ -17,7 +17,8 @@ Prefix every message with the role speaking (`📋 Iris: ...`).
 stage. Never redo a finished stage.
 
 **Keep the conductor's context small.** The captain conducts; each story is built and each
-review is done by a subagent started in the foreground and awaited (never in background).
+review is done by a subagent, one after another: the next starts when the report of the last is
+in (rules §2, "Waiting for a subagent").
 Give every subagent the absolute paths it needs (worktree, run folder, story file, rules files,
 `{refs}/rules.md`), the profile values it uses, and what to return: a short summary, the
 commits it made, the verification it ran with results, and any decision it took (it logs them

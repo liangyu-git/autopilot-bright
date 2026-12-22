@@ -42,7 +42,7 @@ status line (ids as in `fix-<id>`, the id as the tracker writes it; the scripts 
 
 Group bugs by the area of code they are in. One area, or one bug: do the fixes yourself, with
 subagents only for the reviews. Different areas run in parallel, one subagent per
-area (foreground, all awaited before step 5), at most three at a time so verification does not
+area (step 5 starts when every report is in; rules §2), at most three at a time so verification does not
 starve the machine; bugs in one area run one after another in that area's subagent, each in its
 own worktree. Never let two subagents use one worktree. Give each subagent this file's steps 3
 and 4, the absolute paths of `{refs}/rules.md`, `{refs}/review.md` and `{refs}/unattended.md`,
