@@ -11,7 +11,7 @@ already exists, to resume; a merged one is refused and a free name given), copie
 untracked files (worktree_copy, e.g. .env) and runs its worktree_setup commands there. It prints
 JSON with the path, the branch and the user's own checkout. finish is called from that checkout: it
 never removes the folder the shell stands in, and refuses a worktree with uncommitted or unpushed
-work unless --force.
+work unless --force. A folder that is not a worktree of this clone is never touched.
 """
 
 import argparse
@@ -20,10 +20,13 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import common_dir, current_branch, emit, git, load_profile, main_root, slug  # noqa: E402
+from config import exclude_runs  # noqa: E402
+from flight import locked  # noqa: E402
 from scan import gh_json  # noqa: E402
 from tickets import end, take_over  # noqa: E402
 
@@ -129,56 +132,106 @@ def refuse_merged(a, profile, root, branch, base, path):
                      % (a.slug, why, branch, first, again))
 
 
-def cmd_start(a, profile, root):
-    base = a.base or profile.get("base_branch") or "main"
-    branch = a.branch or branch_name(profile, a.slug, a.kind, a.id)
-    path = worktree_dir(profile, root) / a.slug
-    from doctor import preflight
-    stop, know = preflight(root, dict(profile, base_branch=base), a.language)
-    if not stop:
-        git("fetch", "-q", "origin", base, cwd=root)
-        refuse_merged(a, profile, root, branch, base, path)
-    if path.exists():
-        there = current_branch(path)
-        if there and there != branch:
-            raise SystemExit("autopilot did not start %s: its folder %s belongs to another task, on branch %s. To go on "
-                             "with that task add --branch %s; for new work choose another slug" % (
-                                 a.slug, path, there, shlex.quote(there)))
-        take_over(a.slug)
-        # The work so far is there: say what is wrong, and let the run go as far as it can.
-        emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root), "resumed": True,
-              "language": a.language, "tell_the_user": stop + know})
+def fetch(root, *refs):
+    """Fetch from origin. Starts side by side share one clone, and git gives up when another fetch moves
+    the same ref: a moment later there is nothing left to move."""
+    for wait in (0.2, 0.5, 1, 2, None):
+        p = subprocess.run(["git", "fetch", "-q", "origin", *refs], cwd=str(root), stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, universal_newlines=True)
+        if p.returncode == 0:
+            return
+        if wait is None or not re.search(r"cannot lock ref|unable to (create|update)|File exists", p.stderr):
+            raise SystemExit("git fetch origin %s failed: %s" % (" ".join(refs), p.stderr.strip()))
+        time.sleep(wait)
+
+
+def refuse_foreign(path, root):
+    """A task folder is this clone's own worktree, or it is left alone."""
+    if not path.exists() or (path.is_dir() and not any(path.iterdir())):
         return
-    if stop:
-        raise SystemExit("autopilot did not start; nothing was changed.\n- " + "\n- ".join(stop + know)
-                         + "\nStop here and tell the user this. Do not start with another base branch or remote "
-                           "instead: which one is right is the user's to say.")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    local = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
-    remote = git("ls-remote", "--heads", "origin", branch, cwd=root, check=False)
-    if local:
-        git("worktree", "add", "-q", str(path), branch, cwd=root)
-    elif remote:
-        git("fetch", "-q", "origin", "%s:%s" % (branch, branch), cwd=root)
-        git("worktree", "add", "-q", str(path), branch, cwd=root)
+    top = git("rev-parse", "--show-toplevel", cwd=path, check=False)
+    if top and Path(top).resolve() == path.resolve():
+        if common_dir(path) == common_dir(root):
+            return
+        what = "belongs to another repository, %s" % main_root(path)
     else:
-        git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), "origin/" + base, cwd=root)
+        what = "is no worktree, only files that somebody left there"
+    raise SystemExit("autopilot does not touch %s: it %s. Move it away when nobody needs it, or give this project "
+                     "a folder of its own: config.py write --from profile --set 'worktree_dir=\"~/%s-autopilot-2\"'"
+                     % (path, what, root.name))
+
+
+def ready_file(path):
+    """In the worktree's own git folder: its files were copied and its setup went through."""
+    return Path(path) / git("rev-parse", "--git-dir", cwd=path) / "autopilot-ready"
+
+
+def prepare(profile, root, path):
+    """Copy the untracked files and run the setup commands; again when an earlier start was cut short."""
+    if ready_file(path).exists():
+        return []
     for rel in profile.get("worktree_copy") or []:
         src = root / rel
         if src.is_file() and not (path / rel).exists():
             (path / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, path / rel)
-    records, kept = run_folders(profile, root, path, a.slug)
-    if kept.is_dir() and not records.exists():
-        shutil.copytree(kept, records)  # feedback on an earlier run starts from its documents
     setup = []
     for cmd in profile.get("worktree_setup") or []:
         p = subprocess.run(cmd, shell=True, cwd=path, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, universal_newlines=True)
         setup.append({"run": cmd, "ok": p.returncode == 0, "tail": p.stdout[-800:]})
+    if all(s["ok"] for s in setup):
+        ready_file(path).write_text("", encoding="utf-8")
+    return setup
+
+
+def add_worktree(root, path, branch, base):
+    """Make the task's folder. Returns whether the branch was there already."""
+    git("worktree", "prune", cwd=root)  # a folder that was deleted by hand still holds its branch
+    path.parent.mkdir(parents=True, exist_ok=True)
+    local = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
+    if not local and git("ls-remote", "--heads", "origin", branch, cwd=root, check=False):
+        fetch(root, "refs/heads/%s:refs/heads/%s" % (branch, branch))
+        local = "fetched"
+    if local:
+        git("worktree", "add", "-q", str(path), branch, cwd=root)
+    else:
+        git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), "origin/" + base, cwd=root)
+    return bool(local)
+
+
+def cmd_start(a, profile, root):
+    base = a.base or profile.get("base_branch") or "main"
+    branch = a.branch or branch_name(profile, a.slug, a.kind, a.id)
+    path = worktree_dir(profile, root) / a.slug
+    refuse_foreign(path, root)
+    from doctor import preflight
+    stop, know = preflight(root, dict(profile, base_branch=base), a.language)
+    if not stop:
+        fetch(root, base)
+        refuse_merged(a, profile, root, branch, base, path)
+    is_there = path.exists() and any(path.iterdir())
+    if is_there:
+        there = current_branch(path)
+        if there and there != branch:
+            raise SystemExit("autopilot did not start %s: its folder %s belongs to another task, on branch %s. To go on "
+                             "with that task add --branch %s; for new work choose another slug" % (
+                                 a.slug, path, there, shlex.quote(there)))
+    elif stop:
+        raise SystemExit("autopilot did not start; nothing was changed.\n- " + "\n- ".join(stop + know)
+                         + "\nStop here and tell the user this. Do not start with another base branch or remote "
+                           "instead: which one is right is the user's to say.")
+    with locked(common_dir(root) / "autopilot" / "start"):
+        exclude_runs(profile, root)  # with a shared profile nobody ran config.py write in this clone
+        resumed = is_there or add_worktree(root, path, branch, base)
+    records, kept = run_folders(profile, root, path, a.slug)
+    if kept.is_dir() and not records.exists():
+        shutil.copytree(kept, records)  # feedback on an earlier run starts from its documents
     take_over(a.slug)
-    emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root),
-          "resumed": bool(local or remote), "setup": setup, "language": a.language, "tell_the_user": know})
+    setup = prepare(profile, root, path)
+    # When the work so far is there, what is wrong does not stop it: the run goes as far as it can.
+    emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root), "resumed": resumed,
+          "setup": setup, "language": a.language, "tell_the_user": stop + know})
 
 
 def run_folders(profile, root, path, slug):
@@ -210,8 +263,12 @@ def unpushed(path):
 def cmd_finish(a, profile, root):
     path = worktree_dir(profile, root) / a.slug
     if not path.exists():
-        print("no worktree %s" % path)
+        # Deleted by hand: git still lists it, and the Stop hook still holds the session for it.
+        git("worktree", "prune", cwd=root)
+        end(a.slug)
+        print("no worktree %s; nothing is left open for it" % path)
         return
+    refuse_foreign(path, root)
     here = Path.cwd().resolve()
     if path.resolve() in (here, *here.parents):
         raise SystemExit("the shell stands in %s, the folder to remove, and could run nothing after that. First, as a "
@@ -248,7 +305,7 @@ def cmd_list(a, profile, root):
     for block in git("worktree", "list", "--porcelain", cwd=root).split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
         wt = Path(fields.get("worktree", ""))
-        if base.resolve() in wt.parents:
+        if base.resolve() in wt.parents and wt.is_dir():
             out.append({"slug": wt.name, "path": str(wt),
                         "branch": fields.get("branch", "").replace("refs/heads/", ""),
                         "dirty": bool(git("status", "--porcelain", cwd=wt, check=False)),
