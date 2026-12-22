@@ -84,16 +84,24 @@ def snapshot(root):
     """What a run depends on and a person may change without thinking of autopilot."""
     from rehearse import bash_hooks
     from scan import ci_run_steps, commands
-    hooks = [h["command"] for h in bash_hooks(root)]
+    from status import plugin_version
+    hooks = [[h["command"], h["args"], h["if"]] for h in bash_hooks(root)]
     bodies = [p.read_bytes() for p in sorted((root / ".claude/hooks").glob("*")) if p.is_file()]
     digest = hashlib.sha256(json.dumps(hooks).encode() + b"".join(bodies)).hexdigest()
     checks_found = [commands(root)[0], ci_run_steps(root)]
-    return {"email": git("config", "user.email", cwd=root, check=False), "hooks": digest,
+    # Another version of the plugin may read the same repository in another way.
+    return {"plugin": plugin_version(), "email": git("config", "user.email", cwd=root, check=False), "hooks": digest,
             "commands": hashlib.sha256(json.dumps(checks_found).encode()).hexdigest()}
 
 
 def snapshot_path(root):
     return common_dir(root) / "autopilot" / "environment.json"
+
+
+def remember(root, state):
+    path = snapshot_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
 
 def preflight(root, profile):
@@ -114,6 +122,7 @@ def preflight(root, profile):
     except (OSError, ValueError):
         return stop, know
     now = snapshot(root)
+    is_updated = now["plugin"] != before.get("plugin")
     if now["email"] != before.get("email"):
         know.append("The git email changed since init, from %s to %s. Fix, when that was not meant: "
                     "git config user.email %s" % (before.get("email"), now["email"], before.get("email")))
@@ -121,9 +130,16 @@ def preflight(root, profile):
         code, text = run([sys.executable, str(HERE / "rehearse.py"), "--repo", str(root)], cwd=root, timeout=120)
         if code:
             stops = "; ".join(re.findall(r"\[STOP\] (.*)", text))
-            know.append("The repository's Claude hooks changed since init and now stop: %s. "
-                        "Fix: /autopilot:doctor" % stops)
-    if now["commands"] != before.get("commands"):
+            know.append(("The repository's Claude hooks stop a run at: %s. Fix: /autopilot:doctor"
+                         if is_updated or not before.get("hooks") else
+                         "The repository's Claude hooks changed since init and now stop: %s. "
+                         "Fix: /autopilot:doctor") % stops)
+        if is_updated:
+            # Without a hash the next run looks again: the hooks still stop it.
+            now["hooks"] = "" if code else now["hooks"]
+    if is_updated:
+        remember(root, dict(now, email=before.get("email")))
+    elif now["commands"] != before.get("commands"):
         know.append("The project's test commands or CI changed since init; this run still uses the "
                     "checks saved then. Fix: /autopilot:update")
     return stop, know
@@ -206,8 +222,7 @@ def main():
     root = main_root()
     results = checks(root)
     if args.remember:
-        snapshot_path(root).parent.mkdir(parents=True, exist_ok=True)
-        snapshot_path(root).write_text(json.dumps(snapshot(root), indent=2) + "\n", encoding="utf-8")
+        remember(root, snapshot(root))
     if args.json:
         emit(results)
     else:
