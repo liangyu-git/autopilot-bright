@@ -1,7 +1,7 @@
 ---
 id: E01-S02
 title: Text, checks and subagents
-status: in-progress
+status: review
 epic: E01
 depends: E01-S01
 ---

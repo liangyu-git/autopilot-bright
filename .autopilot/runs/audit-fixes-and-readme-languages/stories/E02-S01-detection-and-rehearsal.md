@@ -1,7 +1,7 @@
 ---
 id: E02-S01
 title: Detection and rehearsal
-status: ready
+status: in-progress
 epic: E02
 depends: E01-S02
 ---
