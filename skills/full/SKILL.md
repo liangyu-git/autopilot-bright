@@ -7,7 +7,7 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 # Full: idea to pull request
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
-Read `{refs}/rules.md` first, then
+Read `{refs}/rules.md` first and check that this is the right place (its first section), then
 `{refs}/team.md`, `{refs}/unattended.md` and `{refs}/review.md`. Follow them the whole way.
 Prefix every message with the role speaking (`📋 Iris: ...`).
 

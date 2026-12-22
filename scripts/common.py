@@ -75,7 +75,9 @@ def git(*args, cwd=None, check=True):
 def repo_root(start=None):
     root = git("rev-parse", "--show-toplevel", cwd=start, check=False)
     if not root:
-        raise SystemExit("not inside a git repository")
+        raise SystemExit("%s is not inside a git repository. autopilot works in the folder Claude was started "
+                         "in: go to the project's folder, start claude there and give the command again"
+                         % Path(start or ".").resolve())
     return Path(root)
 
 
@@ -116,7 +118,10 @@ def load_profile(start=None, required=True):
     if not found:
         if required:
             raise SystemExit(
-                "no autopilot profile in this repository; run /autopilot:init first"
+                "autopilot is not set up in %s yet; nothing was started or changed. Stop here and tell the "
+                "user, in their language: 1. type /autopilot:init (one screen of questions, each with a "
+                "recommended answer); 2. then give the same request again, written out ready to paste with "
+                "its /autopilot command. Never set it up for them." % main_root(start)
             )
         return None
     merged["_scopes"] = found

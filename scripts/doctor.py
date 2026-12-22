@@ -71,7 +71,8 @@ def github_check(root):
     for account in accounts:
         if permission(root, account) in CAN_WRITE:
             return "fail", "the active gh account cannot write to this repository, but %s can" % account, \
-                "gh auth switch --user " + account
+                "for this project only, start Claude here with: GH_TOKEN=$(gh auth token --user %s) claude; " \
+                "or for the whole machine: gh auth switch --user %s" % (account, account)
     if now:
         return "fail", "no signed-in gh account can write to this repository", \
             "gh auth login with an account that can"

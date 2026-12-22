@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import emit, git, load_profile, main_root  # noqa: E402
+from common import common_dir, emit, git, load_profile, main_root  # noqa: E402
 
 
 def worktree_dir(profile, root):
@@ -68,6 +68,9 @@ def cmd_start(a, profile, root):
         if src.is_file() and not (path / rel).exists():
             (path / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, path / rel)
+    records, kept = run_folders(profile, root, path, a.slug)
+    if kept.is_dir() and not records.exists():
+        shutil.copytree(kept, records)  # feedback on an earlier run starts from its documents
     setup = []
     for cmd in profile.get("worktree_setup") or []:
         p = subprocess.run(cmd, shell=True, cwd=path, stdout=subprocess.PIPE,
@@ -75,6 +78,12 @@ def cmd_start(a, profile, root):
         setup.append({"run": cmd, "ok": p.returncode == 0, "tail": p.stdout[-800:]})
     emit({"path": str(path), "branch": branch, "base": base, "resumed": bool(local or remote),
           "setup": setup, "tell_the_user": know})
+
+
+def run_folders(profile, root, path, slug):
+    """Where a run's records are in its worktree, and where they are kept when git does not."""
+    out = (profile.get("output_dir") or ".autopilot").strip("/")
+    return path / out / "runs" / slug, common_dir(root) / "autopilot" / "runs" / slug
 
 
 def unpushed(path):
@@ -113,6 +122,10 @@ def cmd_finish(a, profile, root):
     if (dirty or ahead) and not a.force:
         raise SystemExit("worktree %s has %s; push it or pass --force" % (
             path, "uncommitted changes" if dirty else "%d unpushed commit(s)" % ahead))
+    records, kept = run_folders(profile, root, path, a.slug)
+    if records.is_dir() and profile.get("commit_artifacts") is False:
+        shutil.rmtree(kept, ignore_errors=True)
+        shutil.copytree(records, kept, ignore=shutil.ignore_patterns("tmp"))
     git("worktree", "remove", "--force", str(path), cwd=root)
     if a.delete_branch and branch and branch != "HEAD":
         git("branch", "-D", branch, cwd=root, check=False)

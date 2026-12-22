@@ -21,11 +21,16 @@ brings Python when the machine has none.
 /plugin install autopilot@autopilot-bright
 ```
 
-Then, in the repository you want it to work on:
+Then start Claude in the folder of the project it should work on, and set it up once:
 
 ```
+cd <your project>
+claude
 /autopilot:init
 ```
+
+It tells you what it is going to do, asks, checks, and ends with your first command ready to paste.
+Every project is set up once, by you: a run in a project without a setup stops and says so.
 
 `init` scans the repository and shows what it found. In the common case you answer one screen
 of four questions, each with a recommended answer:
@@ -36,7 +41,7 @@ of four questions, each with a recommended answer:
 4. whether to add the narrow permission rules that let runs go without prompts.
 
 Then it checks the machine and offers to fix what is missing: the commit email, a GitHub account
-that can write here, a tool your tests need. It ends when runs can go, or says what is left.
+that can write here (for this project only, or the whole machine), a tool your tests need. It ends when runs can go, or says what is left.
 
 Things change later. Every run first checks, in a few seconds, what it depends on. When a run
 cannot work (no network, the base branch is gone), it says why and how to fix it before it makes
@@ -70,6 +75,7 @@ While a run is open, one row above your own status line shows where it is:
   to send. **🔔**: decisions the team made that you should look at; nothing waits for them.
 - **Paused**: you interrupted it or an error ended the turn; it says what to type to go on.
 - The line that animates while Claude works names who is at it: `💻 Jack · building · import…`.
+- **Stop a run**: Esc, then write "stop the run". Giving the request again picks it up.
 - **It waits for you.** After landing it stays until you have seen it and sent a message. When
   the window was in the background, the applause waits too.
 - It never changes your `statusLine` setting, gives way when your own lines fill the space, fits
@@ -112,7 +118,7 @@ ones a person should confirm first.
 | What | Where | In git? |
 |---|---|---|
 | Your answers (the profile) | `.git/autopilot/profile.json`, or `.autopilot/profile.json` to share with your team | only the shared one |
-| A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | yes, in the pull request |
+| A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | yes, in the pull request; in a public repository no: `.git/autopilot/runs/` keeps them (`commit_artifacts`) |
 | Task worktrees | `~/<repo>-autopilot/<slug>` | no |
 | Permission rules and the token saver from `init` | `.claude/settings.local.json` | no |
 | Open runs (for the keep-going and compaction hooks) | `.git/autopilot/active/` | no |

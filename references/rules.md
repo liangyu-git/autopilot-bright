@@ -3,13 +3,25 @@
 These hold in `quick`, `full` and `fix`. The repository's own rules (the profile's `rules_files`)
 win over this file wherever they differ.
 
+## Before anything: is this the right place?
+
+The user may be new. When a run cannot start here, change nothing, say why in one sentence and give
+the exact lines to type, in their language, ready to paste. Never work around it.
+
+- **Another project.** A run works in the repository this Claude session was opened in: the flight
+  strip and the keep-going hook only see that one. When the request is about another repository,
+  even one you can reach, stop and give: `cd <its folder>`, `claude`, then the request with its
+  `/autopilot` command.
+- **Not set up yet.** `task.py start` refuses when there is no profile. Stop and give:
+  `/autopilot:init`, then the request with its `/autopilot` command. Never run init, or write a
+  profile, for a user who did not ask for it: the answers are theirs.
+
 ## Names used below
 
 - `{scripts}` and `{refs}` are the plugin's `scripts` and `references` folders; the skill that
   sent you here gives their absolute paths. Run scripts as `sh {scripts}/run <name>.py` with the
   path written out.
 - **The profile** is what `sh {scripts}/run config.py show` prints. Read it once at the start.
-  No profile: stop and tell the user to run `/autopilot:init`.
 - **When a plugin script does not run** (refused, uv missing, an error it does not explain), stop
   and report it. Never do its work by hand: without `task.py start` there is no task worktree,
   and a branch or an edit would land in the user's own checkout.
@@ -50,6 +62,9 @@ Every document and record lives in files, so the conversation never has to carry
   run folder and push. The next step
   is written for someone who remembers nothing: "Build E01-S03 (stories/E01-S03-...md)", not
   "continue".
+- **`commit_artifacts` false** (a public repository, usually): git ignores the run folder. Skip every
+  "commit the run folder" step; the pull request's text holds the plan and the decisions itself,
+  with no links to those files. `task.py finish` keeps them on this machine for later feedback.
 - Hold no file contents, diffs or logs in the conversation longer than the step that needs them.
   Show only the tail of long output (`| tail -40`). Heavy work (building a story, a review, a
   critique) runs in a subagent that returns a short summary.

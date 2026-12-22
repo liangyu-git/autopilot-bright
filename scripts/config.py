@@ -116,7 +116,9 @@ def defaults(scan):
         "team": {role: {"name": t["name"], "icon": t["icon"]} for role, t in TEAM.items()},
         "icons": "emoji",
         "output_dir": ".autopilot",
-        "commit_artifacts": True,
+        # A run's PRD, decisions and records go into the pull request; not for the whole world to
+        # read unless the user wants that. False keeps them in the clone's git directory.
+        "commit_artifacts": repo.get("visibility") != "PUBLIC",
         # Keep the session that started a run going until the run is done (plugin Stop hook).
         "goal": {"enabled": True, "max_continues": 40},
         # Compact at this share of the auto-compact window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in
@@ -252,6 +254,17 @@ def apply_permissions(rules, root):
     return path, added
 
 
+def exclude_runs(profile, root):
+    """Keep the run folders out of git exactly while the profile says so."""
+    line = "/%s/runs/" % (profile.get("output_dir") or ".autopilot").strip("/")
+    path = common_dir(root) / "info" / "exclude"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    wanted = [x for x in lines if x != line] + ([] if profile.get("commit_artifacts", True) else [line])
+    if wanted != lines:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(wanted) + "\n", encoding="utf-8")
+
+
 def get(p, dotted):
     for part in dotted.split("."):
         if isinstance(p, dict) and part in p:
@@ -316,6 +329,7 @@ def main():
         if found:
             raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
         path = save_profile(profile, args.scope)
+        exclude_runs(load_profile(), main_root())
         print("saved %s profile: %s" % (args.scope, path))
         if args.scope == "shared":
             print("commit it so the team gets it: git add %s" % path.relative_to(main_root()))

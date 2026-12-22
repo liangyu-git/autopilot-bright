@@ -100,6 +100,8 @@ def stop(event):
         reason = (
             "autopilot run `{slug}` ({mode}) is not finished: it is at stage `{stage}`. "
             "Next: {next} Run folder: {run}. Keep going without asking the user. "
+            "Only when the user has just asked to stop the run: record it with the command below, "
+            "note `the user stopped it`, and say that giving the request again picks it up. "
             "If a hard stop in the rules applies, record it first with "
             "`sh <plugin>/scripts/run tickets.py stage stopped --note \"<why>\"` "
             "(in the task worktree {worktree}), then report."

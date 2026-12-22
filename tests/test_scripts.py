@@ -209,6 +209,44 @@ class InitTest(unittest.TestCase):
             repo.close()
 
 
+class FirstTimeTest(unittest.TestCase):
+    """A user who has not set the project up is told what to type; nothing is done for them."""
+
+    def test_a_run_without_a_setup_stops_with_the_lines_to_type(self):
+        repo = Repo(CONVENTIONAL)
+        try:
+            refused = repo.script("task.py", "start", "login", check=False)
+            self.assertNotEqual(refused.returncode, 0)
+            for part in (str(repo.root.resolve()), "/autopilot:init", "same request again", "Never set it up"):
+                self.assertIn(part, refused.stderr)
+            self.assertFalse((repo.root / ".git/autopilot").exists())
+            outside = repo.script("task.py", "start", "login", cwd=repo.home, check=False)
+            self.assertIn("start claude there", outside.stderr)
+        finally:
+            repo.close()
+
+    def test_a_public_repository_keeps_the_records_on_the_machine(self):
+        scan_of = lambda v: {"repo": {"root": ".", "visibility": v}}
+        self.assertEqual([config.defaults(scan_of(v))["commit_artifacts"] for v in ("PUBLIC", "PRIVATE", None)],
+                         [False, True, True])
+
+    def test_records_left_out_of_git_survive_the_worktree(self):
+        repo = Repo(CONVENTIONAL)
+        try:
+            repo.setup_profile()
+            repo.script("config.py", "write", "--from", "profile", "--set", "commit_artifacts=false")
+            path = Path(json.loads(repo.script("task.py", "start", "a").stdout)["path"])
+            repo.script("tickets.py", "new", "--slug", "a", "--mode", "quick", "--request", "Add", cwd=path)
+            self.assertEqual(repo.git("status", "--porcelain", cwd=path), "")
+            repo.script("task.py", "finish", "a")
+            again = Path(json.loads(repo.script("task.py", "start", "a").stdout)["path"])
+            self.assertEqual((again / ".autopilot/runs/a/request.md").read_text(), "# Request\n\nAdd\n")
+            repo.script("config.py", "write", "--from", "profile", "--set", "commit_artifacts=true")
+            self.assertIn(".autopilot", repo.git("status", "--porcelain", cwd=again))
+        finally:
+            repo.close()
+
+
 class PreflightTest(unittest.TestCase):
     """What changed after init is told in one sentence with its fix, before anything is made."""
 

@@ -10,7 +10,7 @@ The user gave the request once. The next thing they see is a pull request that p
 verification, with the decisions the team made. Then you stop.
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
-Read `{refs}/rules.md` first and follow it the whole way; read `{refs}/team.md` and `{refs}/unattended.md`. The team speaks as itself:
+Read `{refs}/rules.md` first, check that this is the right place (its first section), and follow it the whole way; read `{refs}/team.md` and `{refs}/unattended.md`. The team speaks as itself:
 the captain runs the stages, the dev builds, the reviewer reviews, and the PM, UX designer or
 architect decide when a question of theirs comes up.
 

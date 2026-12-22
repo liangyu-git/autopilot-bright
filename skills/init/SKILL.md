@@ -11,6 +11,20 @@ away. Ask as little as possible: every question has a recommended answer first, 
 accepts every recommendation answers one screen.
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`. Speak the user's language.
+
+## 0. Welcome
+
+The user may never have used this. Before the first command, one short message:
+
+- **where**: the project's name and folder, "I will set autopilot up here". This session's folder is
+  not a git repository, is the home folder, or the user talks about another project: stop, and give
+  the lines to type (`cd <the project's folder>`, `claude`, `/autopilot:init`);
+- **what happens**: reading how the project works (nothing is changed), one screen of questions
+  where every recommended answer is fine, a check of this machine, then the first flight;
+- **what stays theirs**: nothing is merged or deployed, and their own files stay as they are.
+
+On a re-run (a profile exists) skip the welcome.
+
 ## 1. Scan
 
 Write each command on its own, with the paths written out: no variables, no `;` chains. That is
@@ -47,7 +61,8 @@ for confidence (`✓` high, `?` medium or low). Items:
 base branch · branch names · bug-fix branch names · commit format (style, sections, AI trailers)
 · merge method and policy · PR (draft, language, title suffix, template) · verification
 commands · CI (wait for checks, CI command) · task worktree folder, files copied in, setup
-commands · docs to keep current · team · keep-going (the run continues until done, like `/goal`)
+commands · docs to keep current · run records (in the pull request, or only on this machine: the default for a
+public repository, because PRDs and decisions would be readable by everyone) · team · keep-going (the run continues until done, like `/goal`)
 · token saver (compact at 50% of the auto-compact window).
 
 ## 3. Ask: one screen in the common case
@@ -98,8 +113,7 @@ sh {scripts}/run config.py write --from defaults --set 'branch_template="feature
 
 One `--set key=<JSON>` for each value that differs from the defaults, none when nothing does. On a
 re-run use `--from profile`. (`--scope shared` when chosen; then tell the user to commit `.autopilot/profile.json`.) A
-refusal lists the problems: fix the draft and write again. When `commit_artifacts` is false,
-add `/<output_dir>/runs/` to `.git/info/exclude`.
+refusal lists the problems: fix the draft and write again.
 
 When the user writes in a language other than English, Chinese, Japanese, Korean, Spanish, French
 or German: translate every phrase of `ENGLISH` in `${CLAUDE_PLUGIN_ROOT}/hooks/flight/words.ts`
@@ -129,8 +143,9 @@ the machine: list each finding with its fix in the report.
   already uses for this person, and the GitHub noreply address of the account; set it with
   `git config user.email <address>` for this repository only. In a public repository an address
   stays in the history for good.
-- **github**: `gh auth switch --user <account>` when doctor names an account that can write (say
-  that this changes the active account for every repository on the machine). A sign-in needs the
+- **github**: when doctor names another account that can write here, offer: use it for this project
+  only (Recommended): the start line doctor gives, which goes into the first-flight steps and the
+  profile's `notes` / switch the whole machine: `gh auth switch --user <account>`. A sign-in needs the
   user: ask them to type `! gh auth login` here, and wait.
 - **verify**: a tool that is missing: install it the way the project's README says, or change the
   check to one that runs here (a container, a server).
@@ -143,19 +158,29 @@ that later runs can tell what changed:
 sh {scripts}/run doctor.py --remember
 ```
 
-## 6. Report
+## 6. The first flight
 
-Short, in the user's language:
-- what was set (the table, now final), where the profile lives;
-- the rehearsal result: "runs go unattended" or which steps will stop;
-- when permission rules were added: they apply from the next session, so start a new one (or
-  `/clear`) before the first run;
-- how to use it:
-  - `/autopilot:quick <change>`: one change, one pull request;
-  - `/autopilot:full <idea>`: PRD, epics, stories, every story built, one pull request;
-  - `/autopilot:fix <issue links, a label, a bug-list PR or file>`: one pull request per bug;
-  - `/autopilot:status`, `:doctor`, `:update`;
-- while a run is open, a plane above their own status line shows where it is (it leaves by itself;
-  `flight.enabled: false` turns it off, `flight.motion: false` stops the movement);
-- on a laptop, keep it awake during long runs (macOS: `caffeinate -i`); for a run with no
-  terminal at all: `claude -p "/autopilot:full <idea>" --permission-mode auto`.
+End with a guide the user can follow without knowing anything else, in their language. First two or
+three lines: what was set, the rehearsal's answer ("runs go without a click", or which step will
+wait and why), and anything left open with its fix. Then these numbered steps, every line to type in
+its own code block, filled in for this project, with nothing left for them to work out:
+
+1. **Start fresh**, when permission rules were added or another account is used: `/clear` is enough
+   for the rules; for the account, quit and type `cd <this folder>` and doctor's start line.
+2. **Take off**: one line to paste. A request that was refused earlier in this conversation because
+   nothing was set up: that request, word for word. Otherwise a small, real example you noticed in
+   this project (a missing test, a rough message), as `/autopilot:quick ...`, and say it is an example.
+3. **What they will see**, within about half a minute: a plane on a row above their status line, one
+   stop per story, and who is at work beside the moving word. They can leave the computer. On a laptop:
+   keep it awake (macOS: `caffeinate -i`).
+4. **When they come back**: the report starts with what they need to do; often nothing but deciding on
+   the merge. The plane stays until they have seen it and written something.
+
+Then a short list to keep:
+
+- `/autopilot:quick <change>` one change · `/autopilot:full <idea>` an idea, planned and built story
+  by story · `/autopilot:fix <issues, a label, a list>` one pull request per bug;
+- always start Claude in this project's folder; another project needs its own `/autopilot:init`;
+- to stop a run: Esc, then "stop the run"; to go on after an interruption: "continue";
+- `/autopilot:status` where things are, `/autopilot:doctor` when something stops, `/autopilot:init`
+  again to change an answer; the plane: `flight.enabled` and `flight.motion` in the profile.
