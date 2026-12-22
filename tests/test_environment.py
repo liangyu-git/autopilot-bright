@@ -49,5 +49,27 @@ class PluginUpdateTest(unittest.TestCase):
         self.assertIn("The git email changed", self.told("two"))
 
 
+class NoCheckTest(unittest.TestCase):
+    def notices(self, **profile):
+        repo = Repo(CONVENTIONAL)
+        try:
+            repo.setup_profile(**profile)
+            doctor = [r for r in json.loads(repo.script("doctor.py", "--json").stdout) if r["check"] == "verify"]
+            start = json.loads(repo.script("task.py", "start", "one").stdout)["tell_the_user"]
+            return " ".join(r["state"] + " " + r["detail"] for r in doctor), " ".join(start)
+        finally:
+            repo.close()
+
+    def test_a_project_without_a_check_is_said_to_have_none(self):
+        doctor, start = self.notices(verify=[])
+        self.assertIn("warn no check is set", doctor)
+        self.assertIn("No check is set", start)
+
+    def test_a_project_with_a_check_is_not(self):
+        for profile in ({"verify": [{"name": "t", "cwd": ".", "run": "git --version"}]},
+                        {"verify": [], "ci": {"command": "sh ci.sh"}}):
+            self.assertEqual([t for t in self.notices(**profile) if "o check is set" in t], [])
+
+
 if __name__ == "__main__":
     unittest.main()
