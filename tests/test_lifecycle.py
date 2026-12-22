@@ -264,6 +264,61 @@ class TakenUpTest(LifeTestCase):
                 self.assertEqual((started["path"], started["run"]), (str(path), None))
 
 
+class StopHookTest(LifeTestCase):
+    def test_only_what_the_run_waits_for_lets_the_session_rest(self):
+        self.set('verify=[{"name": "t", "cwd": ".", "run": "npm test"}]', 'ci.command="make ci"')
+        self.new()
+        rest = [{"type": "subagent"}, {"type": "teammate"}, {"type": "workflow"},
+                {"type": "shell", "command": "sh /x/run checks.py 7"}, {"type": "monitor", "command": "make ci"},
+                {"type": "shell", "command": "cd api && npm test"}]
+        for task in rest:
+            self.assertEqual(self.hook(background_tasks=[dict(task, id="1")]), "", task)
+        serve = {"id": "2", "type": "shell", "command": "npm run dev", "description": "dev server"}
+        said = json.loads(self.hook(background_tasks=[serve]))["reason"]
+        self.assertIn("npm run dev", said)
+        self.assertEqual(self.hook(background_tasks=[serve, dict(rest[0], id="1")]), "")
+
+    def test_a_new_next_step_is_progress_and_a_stuck_run_lets_the_others_go_on(self):
+        self.set("goal.max_continues=2")
+        path, _ = self.new("a")
+        for n in range(4):
+            self.t("stage", "build", "--next", "Build %d" % n, cwd=path)
+            self.assertIn("`a`", self.hook())
+        self.new("b")
+        self.assertIn("`a`", self.hook())
+        self.assertIn("`b`", self.hook())
+        self.assertIn("`b`", self.hook())
+        self.assertEqual(self.hook(), "")
+
+    def test_the_shared_profile_can_switch_it_off(self):
+        self.new()
+        profile = json.loads(self.repo.script("config.py", "show").stdout)
+        profile.pop("_scopes")
+        goal = profile.pop("goal")
+        (self.state / "profile.json").write_text(json.dumps(profile))
+        self.assertIn("block", self.hook())
+        shared = self.repo.root / ".autopilot/profile.json"
+        shared.parent.mkdir(exist_ok=True)
+        shared.write_text(json.dumps({"goal": dict(goal, enabled=False)}))
+        self.assertEqual(self.hook(), "")
+
+    def test_a_fork_is_told_and_takes_nothing(self):
+        entry, = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"]
+        self.assertIn("fork", entry["matcher"].split("|"))
+        path, _ = self.new()
+        transcript = Path(self.repo.tmp.name) / "fork.jsonl"
+        transcript.write_text(json.dumps({"path": self.marker()["worktree"]}) + "\n")
+        fork = {"session": "s-2", "source": "fork", "transcript_path": str(transcript)}
+        self.assertIn("task.py start login", self.hook("where", **fork))
+        self.assertEqual(self.hook(session="s-2", transcript_path=str(transcript)), "")
+        self.assertEqual(self.marker()["session"], "s-1")
+        transcript.write_text("{}\n")
+        self.assertEqual(self.hook("where", **fork), "")
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-2"
+        self.start("login")
+        self.assertIn("block", self.hook(session="s-2"))
+
+
 class DamagedTest(LifeTestCase):
     def test_a_damaged_marker_is_made_again(self):
         path, _ = self.new()

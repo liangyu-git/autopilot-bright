@@ -203,7 +203,7 @@ class WhichSessionTest(RunTestCase):
 
     def test_a_resumed_session_is_told_where_its_run_is(self):
         entry, = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"]
-        self.assertEqual(entry["matcher"].split("|"), ["compact", "resume"])
+        self.assertEqual(entry["matcher"].split("|"), ["compact", "resume", "fork"])
         name = entry["hooks"][0]["command"].split()[-1]
         self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
         self.t("new", "--slug", "login", "--mode", "quick", "--request", "x")
