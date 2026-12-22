@@ -10,7 +10,7 @@
       "name": "autopilot",
       "source": "./",
       "description": "Hand Claude a change, an idea or a bug list and walk away: a team plans, builds, reviews and verifies it into draft pull requests.",
-      "version": "0.5.0"
+      "version": "0.6.0"
     }
   ]
 }
