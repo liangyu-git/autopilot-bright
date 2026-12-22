@@ -1,0 +1,213 @@
+import type { EngineInterface, Register } from 'claude-code'
+
+import { announcement, strip, work } from './strip'
+import type { Flight } from './strip'
+
+const FRAME_MS = 300
+/** With the window in the background one frame in this many is drawn. */
+const BACKGROUND = 4
+/** The file is read when the run changes it, and now and then in case a change was missed. */
+const REREAD = 20
+const APPLAUSE_MS = 7000
+/** How long the landing must have stood before the person until their message puts it away. */
+const SEEN_MS = 3000
+const DAY_MS = 86_400_000
+const BEFORE_THE_FIX = ['setup', 'triage']
+
+let file: string | undefined
+let flight: Flight | undefined
+let tick = 0
+let now = 0
+let seenAt: number | undefined
+let isRough = false
+/** The request of an autopilot command just given, until its tip is drawn. */
+let request: string | undefined
+let isStill = false
+let isWorking = false
+/** The last turn ended by an interruption or an error. */
+let isCut = false
+let timer: { cancel: () => void } | undefined
+
+const isOver = () => flight?.view.phase === 'landed' || flight?.view.phase === 'stopped'
+
+const rest = () => {
+  timer?.cancel()
+  timer = undefined
+}
+
+const clear = () => {
+  rest()
+  flight = undefined
+  seenAt = undefined
+  isRough = false
+}
+
+const load = async ($: EngineInterface) => {
+  if (!file) return
+  const text = await $.fs.read(file).catch(() => undefined)
+  if (text === undefined) return clear()
+  try {
+    const read = JSON.parse(text) as Flight
+    if (read.version !== 1 || !Array.isArray(read.view?.stops)) return clear()
+    // A run that was left behind days ago is no news.
+    if ((await $.clock.now()) - read.updated > DAY_MS && !isWorking) return clear()
+    if (flight && flight.started !== read.started) clear()
+    flight = read
+    if (!isOver()) seenAt = undefined
+  } catch {
+    // Caught between two writes: the next look reads it whole.
+  }
+}
+
+const step = async ($: EngineInterface) => {
+  if (!flight) return rest()
+  tick += 1
+  now = await $.clock.now()
+  if (tick % REREAD === 0) await load($)
+  if (!flight) return $.ui.invalidate('ui.render')
+  const focus = (await $.state.get({ plugin: 'engine', key: 'focus' } as const)).value
+  if (isOver()) {
+    // The report comes after the landing: applaud when it is there to read.
+    if (focus !== 'blurred' && !isWorking) seenAt ??= now
+    // Applauded and still: nothing moves until the person writes.
+    if (seenAt !== undefined && now - seenAt > APPLAUSE_MS) rest()
+  } else if (focus === 'blurred' && tick % BACKGROUND !== 0) {
+    return
+  }
+  $.ui.invalidate('ui.render')
+}
+
+const fly = async ($: EngineInterface) => {
+  now = await $.clock.now()
+  if (flight && !timer) timer = $.clock.every(FRAME_MS, () => void step($).catch(() => undefined))
+  $.ui.invalidate('ui.render')
+}
+
+/** The captain's name from the clone's profile, else the default. */
+const captain = async ($: EngineInterface): Promise<string> => {
+  try {
+    const profile = JSON.parse(await $.fs.read(file!.replace(/flights\/[^/]+$/, 'profile.json')))
+
+    return String(profile.team?.captain?.name ?? 'Bright')
+  } catch {
+    return 'Bright'
+  }
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+    // Another session begins here too, after /clear or a resume.
+    file = undefined
+    clear()
+    if (!e.isInteractive || e.surface !== 'terminal') return started
+    try {
+      const git = await $.process.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'])
+      if (git.exitCode === 0) {
+        file = `${git.stdout.trim()}/autopilot/flights/${await $.session.id()}.json`
+        const motion = (await $.config.list()).find(row => /reduce.*motion/i.test(row.key))
+        isStill = motion?.value === true
+        await load($)
+        if (flight) await fly($)
+      }
+    } catch {
+      file = undefined
+    }
+
+    return started
+  })
+
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (!file) return ran
+    try {
+      if (e.command.includes('tickets.py')) {
+        await load($)
+        await fly($)
+      }
+      const check = flight?.checks.find(one => e.command.includes(one))
+      // A bug's own test fails before the fix, and that is no turbulence.
+      if (flight && check !== undefined && ran.deny === undefined && !BEFORE_THE_FIX.includes(flight.view.stage)) {
+        isRough = ran.isError === true
+      }
+    } catch {
+      // The strip is decoration: the call's result goes back whatever happens here.
+    }
+
+    return ran
+  })
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) isCut = false
+
+    return next(e)
+  })
+
+  // Resting while an agent or CI works in the background is flying; a turn that was interrupted or
+  // died on an error is not, and nothing goes on until the person writes.
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) isCut = e.reason !== 'answer'
+
+    return next(e)
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    // Only the person's own Enter in this terminal: not a notification, a schedule or their phone.
+    if (file && isOver() && seenAt !== undefined && e.origin?.kind === 'composer') {
+      if ((await $.clock.now()) - seenAt >= SEEN_MS) {
+        clear()
+        await $.fs.remove(file).catch(() => undefined)
+        $.ui.invalidate('ui.render')
+      }
+    }
+
+    request = /^\/autopilot:(quick|full|fix)\b/.test(e.text) ? e.text : undefined
+
+    return next(e)
+  })
+
+  on('ui.tip', async ($, e, next) => {
+    if (request === undefined || !file) return next(e)
+
+    return { id: 'autopilot-announcement', ...announcement(request, await captain($)) }
+  })
+
+  on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
+    const word = flight && work(flight)
+
+    // A message of the engine's own, such as compacting, still stands over the word.
+    return next(word ? { ...e, props: { ...e.props, word } } : e)
+  })
+
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    isWorking = e.props.isWorking
+    if (!flight) return next(e)
+    // The person's own lines come first: with no row to spare the strip gives way.
+    const own = e.props.text ? e.props.text.split('\n').length : 0
+    if (e.props.maxRows - own < 1) return next(e)
+
+    const { Box, Text } = $.ui.resolve(e)
+    const pieces = strip(flight, {
+      now,
+      tick,
+      columns: e.props.columns - 4,
+      isStill: isStill || flight.still,
+      isRough,
+      isPaused: isCut && !isWorking,
+      isApplauded: seenAt !== undefined && now - seenAt <= APPLAUSE_MS,
+    })
+
+    return (
+      <Box flexDirection="column">
+        <Text wrap="truncate-end">
+          {pieces.map(one => (
+            <Text color={one.color} dimColor={one.dim} bold={one.bold}>
+              {one.text}
+            </Text>
+          ))}
+        </Text>
+        {await next(e)}
+      </Box>
+    )
+  })
+}

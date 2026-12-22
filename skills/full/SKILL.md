@@ -28,7 +28,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 ## Stage 0: setup (captain)
 
 - Slug from the idea. `sh {scripts}/run task.py start <slug>`; work in the printed path.
-- `sh {scripts}/run tickets.py new --slug <slug> --mode full --request "<verbatim>" --branch <branch> --base <base>`
+- `sh {scripts}/run tickets.py new --slug <slug> --mode full --language <the language the user writes in, e.g. en, zh-Hant, ja> --request "<verbatim>" --branch <branch> --base <base>`
 - Read the profile's `rules_files`; skim the repository's structure and its README.
 
 ## Stage 1: PRD (pm, advisor)
@@ -80,7 +80,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
    pass, commit in the profile's format (story id in the body), push
    (`git push -q -u origin HEAD:<branch>`). It writes its plan and a short result into the
    story file.
-3. **Review** in a second subagent (the reviewer), on the story's commits, per
+3. `tickets.py mark <id> review`, then **review** in a second subagent (the reviewer), on the story's commits, per
    `{refs}/review.md`. The dev fixes what is real (another subagent call with the findings),
    verifies again, pushes.
 4. `tickets.py mark <id> done --note "<tests run, review result>"`, or `blocked --note "<why>"`
@@ -113,7 +113,7 @@ As `quick` step 9. When green: `gh pr ready <n>`, `tickets.py stage done`; no co
 
 ## Stage 8: finish and report
 
-`sh {scripts}/run task.py finish <slug>`. Report in the user's language: the PR link, what was
+`sh {scripts}/run task.py finish <slug>`. Report as rules §8 says: the PR link, what was
 built (stories done, blocked, skipped), the decisions to review, verification and CI, then the
 merge question in its own paragraph.
 

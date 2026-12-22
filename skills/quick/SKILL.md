@@ -20,7 +20,7 @@ architect decide when a question of theirs comes up.
 - `sh {scripts}/run task.py start <slug>` (add `--base <branch>` only when the request names
   one). Work only in the printed path from now on.
 - `cd <path>` as a command of its own, then
-  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --request "<the request, verbatim>" --branch <branch> --base <base>`
+  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --request "<the request, verbatim>" --branch <branch> --base <base>`
 
 ## 2. Understand
 
@@ -39,17 +39,22 @@ choice with `tickets.py decide`.
 
 ## 4. Build
 
+`sh {scripts}/run tickets.py stage build --next "Build plan.md, then verify with every verify entry"`
+
 - Make the change; delete what it replaces. Comments say only why.
 - Add or update tests the way the neighbouring code is tested.
 - Update docs (rules §4). Commit as you go, one thing per commit, in the profile's format.
-- `sh {scripts}/run tickets.py stage build --next "Verify with every verify entry"`
 
 ## 5. Verify
+
+`sh {scripts}/run tickets.py stage verify --next "Verify, then review"`
 
 Run every `verify` entry of the profile (rules §5). Fix failures caused by the branch and run
 again; note pre-existing ones.
 
 ## 6. Review
+
+`sh {scripts}/run tickets.py stage review --next "Fix what the review found, verify again"`
 
 Follow `{refs}/review.md`. Fix what is real, verify again.
 
@@ -85,7 +90,7 @@ green CI: the version a person merges must be the version that was tested.
 ## 10. Finish and report
 
 - `sh {scripts}/run task.py finish <slug>`
-- Report in the user's language: the PR link, what changed, screenshots, the decisions (those
+- Report as rules §8 says: the PR link, what changed, screenshots, the decisions (those
   marked for review first), verification and CI, anything not done. End with the merge question
   as its own paragraph, e.g. "Merge #12 into main?" Merging is the user's call
   (unless the profile's `merge.policy` is `after-ci` and they said so for this run).

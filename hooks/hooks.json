@@ -1,5 +1,6 @@
 {
   "description": "autopilot: keep an open run going until it is done (like /goal, no model call), show the user what changed in the environment when a run starts, and restore where it was after a compaction.",
+  "modules": ["./flight/register.tsx"],
   "hooks": {
     "Stop": [
       {

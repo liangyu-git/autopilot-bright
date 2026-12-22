@@ -54,6 +54,29 @@ new test commands), it tells you once and carries on.
 | `/autopilot:doctor` | Checks that runs can go unattended here, and how to fix what cannot. |
 | `/autopilot:update` | Brings the profile up to date after a plugin update. |
 
+## The flight strip
+
+While a run is open, one row above your own status line shows where it is:
+
+```
+🛫 ━━━━● export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ import ────○ share ────🏁  1/3 stops  🔔 2 for you to decide
+```
+
+- **A stop is a story** (a bug, in `fix`); one change without stories is a direct flight. The
+  plane passes a stop only when the work is done; in between it only creeps on, because nobody
+  knows how long a story takes.
+- **Turbulence**: a check failed and is being fixed. **Holding**: waiting for CI, with the time.
+  **✕ (skipped)**: a part that needs something from you; the run flew on and the report says what
+  to send. **🔔**: decisions the team made that you should look at; nothing waits for them.
+- **Paused**: you interrupted it or an error ended the turn; it says what to type to go on.
+- The line that animates while Claude works names who is at it: `💻 Jack · building · import…`.
+- **It waits for you.** After landing it stays until you have seen it and sent a message. When
+  the window was in the background, the applause waits too.
+- It never changes your `statusLine` setting, gives way when your own lines fill the space, fits
+  any width, and speaks the language you gave the request in.
+- Turn it off with `"flight": {"enabled": false}` in the profile; `"motion": false` keeps it
+  still. It needs a terminal and a Claude Code with plugin modules (seen working on 2.1.354).
+
 ## The team
 
 | Role | Default | Owns |
@@ -93,6 +116,7 @@ ones a person should confirm first.
 | Task worktrees | `~/<repo>-autopilot/<slug>` | no |
 | Permission rules and the token saver from `init` | `.claude/settings.local.json` | no |
 | Open runs (for the keep-going and compaction hooks) | `.git/autopilot/active/` | no |
+| What the flight strip shows | `.git/autopilot/flights/` | no |
 
 ## How a run stays unattended
 
@@ -127,6 +151,7 @@ ones a person should confirm first.
 ```
 python3 -m unittest discover -s tests -v
 claude plugin validate .
+claude plugin test .
 ```
 
 ## Acknowledgements

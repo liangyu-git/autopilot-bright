@@ -101,6 +101,11 @@ re-run use `--from profile`. (`--scope shared` when chosen; then tell the user t
 refusal lists the problems: fix the draft and write again. When `commit_artifacts` is false,
 add `/<output_dir>/runs/` to `.git/info/exclude`.
 
+When the user writes in a language other than English, Chinese, Japanese, Korean, Spanish, French
+or German: translate every phrase of `ENGLISH` in `${CLAUDE_PLUGIN_ROOT}/hooks/flight/words.ts`
+(short; keep the `{blanks}`) and save them with `--set 'flight.language="<tag>"' --set
+'flight.words={...}'`, so the flight strip speaks it.
+
 When the permissions option was chosen: `sh {scripts}/run config.py permissions --apply`.
 
 ## 5. Make the environment ready
@@ -150,5 +155,7 @@ Short, in the user's language:
   - `/autopilot:full <idea>`: PRD, epics, stories, every story built, one pull request;
   - `/autopilot:fix <issue links, a label, a bug-list PR or file>`: one pull request per bug;
   - `/autopilot:status`, `:doctor`, `:update`;
+- while a run is open, a plane above their own status line shows where it is (it leaves by itself;
+  `flight.enabled: false` turns it off, `flight.motion: false` stops the movement);
 - on a laptop, keep it awake during long runs (macOS: `caffeinate -i`); for a run with no
   terminal at all: `claude -p "/autopilot:full <idea>" --permission-mode auto`.

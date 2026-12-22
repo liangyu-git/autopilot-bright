@@ -129,6 +129,21 @@ When the pull request is open and verified: `sh {scripts}/run task.py finish <sl
 refuses while work is unpushed). Containers or caches the run started are stopped and removed by
 the repository's own commands.
 
+## 8. The report
+
+The user was away and reads this first. In the language they write in:
+
+1. **The captain's announcement**, two or three sentences: where the run is, what happened on the
+   way (a check that failed and was fixed, a part that was skipped), and whether anything is
+   needed of them. The tone may be a pilot's; every number is true.
+2. **What you need to do**, a numbered list, or one line saying nothing is needed. One entry for
+   each part that was skipped or blocked, each decision marked for review, and each open
+   environment finding: what is missing or was decided, what happens when they do nothing, and
+   the exact line to type, ready to copy. For a skipped part that is a reply to the same pull
+   request, e.g. `/autopilot:full PR #12: the API for sharing is described in <link>`; for a
+   decision, "nothing to do if you agree" and the line that changes it.
+3. Then what the mode's own last step lists.
+
 ## Hard stops
 
 Record it with `tickets.py stage stopped --note "<why>"`, leave everything committed and pushed,

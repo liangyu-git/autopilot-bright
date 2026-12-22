@@ -442,6 +442,105 @@ class TicketsTest(unittest.TestCase):
         self.assertEqual(shown["story_counts"], {"done": 1, "ready": 1})
 
 
+class FlightTest(unittest.TestCase):
+    """The file the strip above the status line is drawn from."""
+
+    def setUp(self):
+        self.repo = Repo(CONVENTIONAL)
+        self.repo.setup_profile(verify=[{"name": "t", "cwd": ".", "run": "npm test"}])
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        self.file = self.repo.root / ".git/autopilot/flights/s-1.json"
+
+    def tearDown(self):
+        self.repo.close()
+
+    def t(self, *args):
+        return self.repo.script("tickets.py", *args).stdout.strip()
+
+    def view(self):
+        return json.loads(self.file.read_text())["view"]
+
+    def states(self):
+        return [s["state"] for s in self.view()["stops"]]
+
+    def test_stories_are_stops_and_a_blocked_one_is_skipped(self):
+        self.t("new", "--slug", "a", "--mode", "full", "--request", "加上匯出")
+        flight = json.loads(self.file.read_text())
+        self.assertEqual((flight["language"], flight["captain"], flight["checks"]), ("zh-Hant", "Bright", ["npm test"]))
+        self.assertEqual((self.view()["phase"], self.view()["stage"]), ("gate", "prd"))
+        self.t("add", "epic", "--title", "E")
+        for title in ("匯出", "分享", "報表"):
+            self.t("add", "story", "--epic", "E01", "--title", title)
+        self.t("stage", "build", "--next", "x")
+        self.t("mark", "E01-S01", "in-progress")
+        self.assertEqual((self.view()["phase"], self.states()), ("fly", ["now", "ahead", "ahead"]))
+        self.t("mark", "E01-S01", "done")
+        self.t("mark", "E01-S02", "blocked")
+        self.t("decide", "--by", "pm", "--text", "x", "--review")
+        flight = json.loads(self.file.read_text())
+        self.assertEqual((self.states(), self.view()["waiting"]), (["done", "skipped", "ahead"], 1))
+        self.assertEqual((flight["event"]["kind"], flight["event"]["name"]), ("skipped", "分享"))
+        self.t("mark", "E01-S03", "done")
+        self.t("stage", "pr", "--next", "x")
+        self.assertEqual(self.view()["phase"], "fly")
+        self.t("stage", "done")
+        self.assertEqual(self.view()["phase"], "landed")
+
+    def test_a_run_that_stops_says_why_and_the_next_run_starts_over(self):
+        self.t("new", "--slug", "a", "--mode", "quick", "--language", "fr", "--request", "Add")
+        self.t("stage", "stopped", "--note", "gh is not signed in")
+        self.assertEqual((self.view()["phase"], self.view()["note"]), ("stopped", "gh is not signed in"))
+        self.t("new", "--slug", "b", "--mode", "quick", "--request", "Add")
+        flight = json.loads(self.file.read_text())
+        self.assertEqual((list(flight["runs"]), flight["language"]), (["b"], "en"))
+
+    def test_a_list_of_bugs_is_one_flight(self):
+        self.t("route", "--stop", "fix-1=Total", "--stop", "fix-2=Crash", "--stop", "fix-3=Typo")
+        self.assertEqual(self.states(), ["ahead"] * 3)
+        self.t("new", "--slug", "fix-1", "--mode", "fix", "--request", "x")
+        self.assertEqual(self.states(), ["now", "ahead", "ahead"])
+        self.t("stage", "--run", "fix-1", "done")
+        self.t("new", "--slug", "fix-2", "--mode", "fix", "--request", "x")
+        self.t("stage", "--run", "fix-2", "stopped", "--note", "could not reproduce")
+        self.assertEqual((self.states(), self.view()["phase"]), (["done", "skipped", "ahead"], "fly"))
+        self.t("land")
+        self.assertEqual((self.states(), self.view()["phase"]), (["done", "skipped", "skipped"], "landed"))
+
+    def test_waiting_for_ci_only_where_there_is_ci(self):
+        self.t("new", "--slug", "a", "--mode", "quick", "--request", "Add")
+        self.t("stage", "pr", "--pr", "7", "--next", "x")
+        self.assertEqual((self.view()["phase"], self.view()["pr"]), ("fly", 7))
+        self.repo.setup_profile(ci={"wait_for_checks": True, "command": None, "timeout_minutes": 9})
+        self.t("new", "--slug", "b", "--mode", "quick", "--request", "Add")
+        self.t("stage", "--run", "b", "pr", "--pr", "8", "--next", "x")
+        self.assertEqual(self.view()["phase"], "hold")
+
+    def test_no_session_or_switched_off_writes_nothing_and_a_broken_file_stops_nothing(self):
+        self.t("new", "--slug", "a", "--mode", "quick", "--request", "Add")
+        self.file.write_text("{ broken")
+        self.t("stage", "build", "--next", "x")
+        self.assertEqual(self.view()["stage"], "build")
+        self.file.unlink()
+        self.repo.setup_profile(flight={"enabled": False})
+        self.t("stage", "review", "--next", "x")
+        self.assertFalse(self.file.exists())
+        self.repo.setup_profile()
+        del self.repo.env["CLAUDE_CODE_SESSION_ID"]
+        self.t("stage", "verify", "--next", "x")
+        self.assertFalse(self.file.exists())
+
+    def test_the_profile_refuses_a_broken_strip_setting(self):
+        for bad in ('flight.enabled="no"', 'flight.words={"to": 1}'):
+            r = self.repo.script("config.py", "write", "--from", "profile", "--set", bad, check=False)
+            self.assertNotEqual(r.returncode, 0, bad)
+            self.assertIn("flight.", r.stdout + r.stderr)
+
+    def test_the_run_belongs_to_the_session_from_its_start(self):
+        self.t("new", "--slug", "a", "--mode", "quick", "--request", "Add")
+        marker = json.loads((self.repo.root / ".git/autopilot/active/a.json").read_text())
+        self.assertEqual(marker["session"], "s-1")
+
+
 class TaskTest(unittest.TestCase):
     def setUp(self):
         self.repo = Repo(CONVENTIONAL, {".env": "SECRET=1\n", ".gitignore": ".env\n"})

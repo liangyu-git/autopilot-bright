@@ -122,6 +122,8 @@ def defaults(scan):
         # Compact at this share of the auto-compact window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in
         # .claude/settings.local.json); every stage is saved on disk, so nothing is lost. 0: off.
         "token_saver": {"compact_at_percent": 50},
+        # The row above the status line. words: phrases for a language the plugin does not bring.
+        "flight": {"enabled": True, "motion": True, "language": None, "words": {}},
         "deploy": "never",
         "paid_calls": "never",
         "notes": "",
@@ -159,6 +161,12 @@ def problems(p):
         out.append("token_saver.compact_at_percent must be 0 (off) to 100")
     if not isinstance((p.get("goal") or {}).get("max_continues", 40), int):
         out.append("goal.max_continues must be a number")
+    flight = p.get("flight") or {}
+    if any(not isinstance(flight.get(k, True), bool) for k in ("enabled", "motion")):
+        out.append("flight.enabled and flight.motion must be true or false")
+    words = flight.get("words") or {}
+    if not isinstance(words, dict) or any(not isinstance(w, str) for w in words.values()):
+        out.append("flight.words must be a map of phrase to text")
     if p.get("icons") not in (None, "emoji", "ascii"):
         out.append("icons must be emoji or ascii")
     return out

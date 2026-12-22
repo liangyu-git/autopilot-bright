@@ -1,6 +1,7 @@
 """A run's records: its state, decisions, epics and stories, as plain files in the branch.
 
     sh run tickets.py new --slug S --mode quick|full|fix --request TEXT [--branch B --base X]
+                                               [--language zh-Hant]  the language the user writes in
     sh run tickets.py stage [--run S] NAME --next "THE NEXT STEP" [--note TEXT] [--pr N]
     sh run tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
     sh run tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
@@ -8,6 +9,8 @@
     sh run tickets.py next [--run S]          the first ready story whose dependencies are done
     sh run tickets.py show [--run S]          state, stories and counts, as JSON
     sh run tickets.py runs                    every run in this checkout
+    sh run tickets.py route --stop "fix-12=Total is wrong" ... [--language L]   the bugs ahead
+    sh run tickets.py land                    the whole route is dealt with
 
 Files live in <output_dir>/runs/<slug>/ of the current checkout (the task worktree), so they
 travel with the pull request: run.json, decisions.md, prd.md, epics/, stories/.
@@ -22,11 +25,13 @@ done and stopped remove the marker.
 import argparse
 import datetime
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import flight  # noqa: E402
 from common import TEAM, common_dir, emit, load_profile, member, repo_root  # noqa: E402
 
 STATUSES = ("draft", "ready", "in-progress", "review", "done", "blocked", "skipped")
@@ -87,10 +92,18 @@ def update_marker(state, path):
     data.update({"slug": state["slug"], "mode": state["mode"], "stage": state["stage"],
                  "next": state.get("next", ""), "run": str(path), "worktree": str(repo_root()),
                  "updated_at": now()})
-    data.setdefault("session", None)
+    data["session"] = data.get("session") or os.environ.get("CLAUDE_CODE_SESSION_ID")
     data.setdefault("blocks", 0)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def show_flight(state, path, is_new=False):
+    """Keep the strip above the status line in step with the run."""
+    log = path / "decisions.md"
+    text = log.read_text(encoding="utf-8") if log.is_file() else ""
+    stories = [i for i in items(path) if i["kind"] == "story"]
+    flight.touch(state, stories, len(re.findall(r"\*\*yes\*\* \|$", text, re.M)), is_new)
 
 
 def slugify(text):
@@ -136,7 +149,7 @@ def cmd_new(a):
     (path / "tmp").mkdir()  # scratch space, never committed
     (path / "tmp" / ".gitignore").write_text("*\n", encoding="utf-8")
     state = {"slug": a.slug, "mode": a.mode, "request": a.request, "branch": a.branch,
-             "base": a.base, "stage": "setup", "pr": None, "started_at": now(),
+             "base": a.base, "language": a.language, "stage": "setup", "pr": None, "started_at": now(),
              "next": "Read the repository rules and start the first stage.",
              "history": [{"at": now(), "stage": "setup", "note": "run started"}]}
     save(path, state)
@@ -146,6 +159,7 @@ def cmd_new(a):
         "person should confirm.\n\n| ID | By | Decision | Why | Instead of | Review |\n"
         "|---|---|---|---|---|---|\n", encoding="utf-8")
     (path / "request.md").write_text("# Request\n\n%s\n" % a.request, encoding="utf-8")
+    show_flight(state, path, is_new=True)
     print(path)
 
 
@@ -163,6 +177,7 @@ def cmd_stage(a):
         state["pr"] = a.pr
     save(path, state)
     update_marker(state, path)
+    show_flight(state, path)
     print("%s -> %s" % (state["slug"], a.name))
 
 
@@ -180,6 +195,7 @@ def cmd_decide(a):
     with open(log, "a", encoding="utf-8") as f:
         f.write("| D-%d | %s | %s | %s | %s | %s |\n" % (
             n, who, cell(a.text), cell(a.why), cell(a.instead), "**yes**" if a.review else "no"))
+    show_flight(load(path), path)
     print("D-%d" % n)
 
 
@@ -203,6 +219,7 @@ def cmd_add(a):
         body = ("\n# %s %s\n\n## Story\n\n## Acceptance criteria\n\n## Follows\n\n"
                 "<!-- the existing code this builds on, by path -->\n\n## Plan\n\n## Verification\n" % (ident, a.title))
     write_front(f, meta, body)
+    show_flight(load(path), path)
     print(ident, f.relative_to(repo_root()))
 
 
@@ -223,6 +240,7 @@ def cmd_mark(a):
     if a.note:
         body = body.rstrip("\n") + "\n\n- %s %s: %s\n" % (now()[:16], a.status, a.note)
     write_front(f, meta, body)
+    show_flight(load(path), path)
     print("%s %s" % (a.id, a.status))
 
 
@@ -263,6 +281,17 @@ def cmd_runs(a):
     emit(out)
 
 
+def cmd_route(a):
+    stops = [s.split("=", 1) if "=" in s else [s, s] for s in a.stop]
+    flight.route([(i.strip(), n.strip()) for i, n in stops], a.language)
+    print("%d stop(s)" % len(stops))
+
+
+def cmd_land(a):
+    flight.land()
+    print("landed")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -272,6 +301,7 @@ def main():
     p.add_argument("--request", required=True)
     p.add_argument("--branch", default="")
     p.add_argument("--base", default="")
+    p.add_argument("--language", default="")
     p = sub.add_parser("stage")
     p.add_argument("--run")
     p.add_argument("name")
@@ -300,6 +330,10 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("--run")
     sub.add_parser("runs")
+    p = sub.add_parser("route")
+    p.add_argument("--stop", action="append", required=True)
+    p.add_argument("--language", default="")
+    sub.add_parser("land")
     a = ap.parse_args()
     globals()["cmd_" + a.cmd](a)
 

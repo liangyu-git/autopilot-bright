@@ -1,0 +1,238 @@
+"""The flight strip's data: what the row above the status line shows while a run is open.
+
+tickets.py calls touch() after every change, so the strip needs nothing from Claude. The file is
+autopilot/flights/<session>.json in the clone's git directory; hooks/flight draws it and removes
+it once the person has seen the landing. Nothing here may stop a run: touch() never raises.
+"""
+
+import contextlib
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+from common import TEAM, common_dir, load_profile, member
+
+KEEP_DAYS = 14
+ENDED = ("done", "stopped")
+# How far along its leg a stage is, start and end. The plane creeps between the two and passes a
+# stop only when the work is done.
+DIRECT = {"setup": (0, 0.08), "prd": (0.05, 0.15), "design": (0.1, 0.2), "plan": (0.1, 0.2), "triage": (0, 0.1),
+          "api-gate": (0.1, 0.2), "fix": (0.15, 0.5), "change": (0.15, 0.5), "build": (0.15, 0.5),
+          "review": (0.5, 0.65), "verify": (0.65, 0.8), "pr": (0.8, 0.9), "ci": (0.9, 0.95)}
+LAST_LEG = {"verify": (0.1, 0.5), "review": (0.1, 0.5), "pr": (0.5, 0.8), "ci": (0.8, 0.95)}
+STORY = {"in-progress": (0.05, 0.6), "review": (0.6, 0.9)}
+# Who is at work in a stage, for the line that animates while Claude works.
+ROLES = {"setup": "captain", "triage": "qa", "prd": "pm", "design": "architect", "plan": "po", "api-gate": "po",
+         "build": "dev", "fix": "dev", "change": "dev", "review": "reviewer", "verify": "captain"}
+# A full run records a stage when it is over: what is being done is the next one.
+DOING = {"full": {"setup": "prd", "prd": "design", "design": "plan", "plan": "build"}, "fix": {"setup": "triage"}}
+BEFORE_STORIES = ("setup", "prd", "design", "plan", "api-gate")
+SIMPLIFIED = set("这们个为会来时说对开关过还进远连录设计认语读请图")
+
+
+def language_of(text):
+    """The language a request is written in, as far as its script tells; None for Latin letters."""
+    if re.search(r"[\u3040-\u30ff]", text):
+        return "ja"
+    if re.search(r"[\uac00-\ud7af]", text):
+        return "ko"
+    if re.search(r"[\u4e00-\u9fff]", text):
+        return "zh-Hans" if SIMPLIFIED & set(text) else "zh-Hant"
+    return None
+
+
+def folder():
+    return common_dir() / "autopilot" / "flights"
+
+
+def flight_file():
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    return folder() / (session + ".json") if re.fullmatch(r"[\w-]+", session) else None
+
+
+def now_ms():
+    return int(time.time() * 1000)
+
+
+@contextlib.contextmanager
+def locked(path):
+    """Subagents fixing bugs in parallel write one flight."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.parent / ".lock", "w", encoding="utf-8") as f:
+        try:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+        except ImportError:  # Windows: a lost update is drawn right by the next change
+            pass
+        yield
+
+
+def read(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def write(path, data):
+    data["updated"] = now_ms()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def fresh(profile, language):
+    options = profile.get("flight") or {}
+    team = {role: member(profile, role) for role in TEAM}
+    captain = dict(TEAM["captain"], **((profile.get("team") or {}).get("captain") or {}))
+    ci = profile.get("ci") or {}
+    return {"version": 1, "started": now_ms(), "language": language or options.get("language") or "en",
+            "words": options.get("words") or {}, "still": options.get("motion") is False,
+            "captain": captain["name"], "team": team, "waits_for_ci": bool(ci.get("wait_for_checks") or ci.get("command")),
+            "checks": [g["run"] for g in profile.get("verify") or [] if g.get("run")]
+            + ([ci["command"]] if ci.get("command") else []),
+            "route": [], "runs": {}, "landed": False}
+
+
+def draw(flight):
+    """The strip's own fields, worked out from the runs: stops, phase, the leg's progress."""
+    runs = list(flight["runs"].values())
+    view = {"stops": [], "phase": "fly", "stage": "setup", "since": flight["started"], "leg": [0, 0.05],
+            "waiting": sum(r["waiting"] for r in runs), "pr": None, "note": ""}
+    if not runs and not flight["route"]:
+        return view
+    main = max(runs, key=lambda r: r["since"]) if runs else None
+    if main:
+        view.update(stage=main["stage"], since=main["since"], pr=main["pr"], note=main["note"])
+
+    if len(flight["route"]) > 1 or (main and main["mode"] == "fix" and len(runs) > 1):
+        named = [r["id"] for r in flight["route"]]
+        stops = flight["route"] + [{"id": s, "name": s} for s in flight["runs"] if s not in named]
+        flying = False
+        for stop in stops:
+            run = flight["runs"].get(stop["id"])
+            state = "ahead" if not run else {"done": "done", "stopped": "skipped"}.get(run["stage"], "now")
+            if state == "now":
+                state, flying = ("ahead" if flying else "now"), True
+                if state == "now":
+                    view.update(stage=run["stage"], since=run["since"], leg=list(DIRECT.get(run["stage"], (0.1, 0.5))))
+            elif flight["landed"] and state == "ahead":
+                state = "skipped"
+            view["stops"].append({"name": stop["name"], "state": state})
+        view["pr"] = None
+        is_end = flight["landed"] or all(s["state"] in ("done", "skipped") for s in view["stops"])
+        view["phase"] = "landed" if is_end else "fly"
+        return view
+
+    stories = main["stories"] if main else []
+    view["stops"] = [{"name": s["name"], "state": {
+        "done": "done", "skipped": "skipped", "blocked": "skipped", "in-progress": "now", "review": "now",
+    }.get(s["status"], "ahead")} for s in stories]
+    current = next((s for s in stories if s["status"] in STORY), None)
+    stage = view["stage"]
+    if current:
+        view["leg"], view["since"] = list(STORY[current["status"]]), current.get("since") or view["since"]
+        view["stage"] = "review" if current["status"] == "review" else "build"
+    elif stories:
+        view["leg"] = list(LAST_LEG.get(stage, (0, 0.05)))
+    else:
+        view["leg"] = list(DIRECT.get(stage, (0, 0.1)))
+        if main and main["mode"] == "full" and stage in BEFORE_STORIES + ("build",):
+            view["phase"] = "gate"
+    if stage == "ci" or (stage == "pr" and view["pr"] and flight["waits_for_ci"]):
+        view["phase"] = "hold"
+    if stage in ENDED:
+        view["phase"] = "landed" if stage == "done" else "stopped"
+        if stage == "stopped" and view["stops"]:
+            view["leg"] = [0.5, 0.5]
+    return view
+
+
+def doing(state):
+    return DOING.get(state["mode"], {}).get(state["stage"], state["stage"])
+
+
+def refresh(flight):
+    """Draw again and remember what just happened: a stop reached or skipped, and when."""
+    before = {i: s["state"] for i, s in enumerate((flight.get("view") or {}).get("stops") or [])}
+    view = draw(flight)
+    for i, stop in enumerate(view["stops"]):
+        if before.get(i) not in (None, stop["state"]) and stop["state"] in ("done", "skipped"):
+            flight["event"] = {"kind": stop["state"], "name": stop["name"], "at": now_ms()}
+    view["role"] = ROLES.get(view["stage"], "captain")
+    flight["view"] = view
+
+
+def prune():
+    for f in folder().glob("*.json"):
+        if time.time() - f.stat().st_mtime > KEEP_DAYS * 86400:
+            f.unlink()
+
+
+def change(edit, language=None, is_new=False):
+    path = flight_file()
+    profile = load_profile(required=False) or {}
+    if not path or (profile.get("flight") or {}).get("enabled") is False:
+        return
+    with locked(path):
+        flight = None if is_new else read(path)
+        if flight is None:
+            prune()
+            flight = fresh(profile, language)
+        edit(flight)
+        refresh(flight)
+        write(path, flight)
+
+
+def quietly(call, *args, **kwargs):
+    try:
+        call(*args, **kwargs)
+    except Exception:  # the strip is decoration: a run goes on without it
+        if os.environ.get("AUTOPILOT_DEBUG"):
+            raise
+
+
+def touch(state, stories, waiting, is_new=False):
+    """After any change to a run. `stories`: its stories in order, as {"id", "title", "status"}."""
+    def edit(flight):
+        slug = state["slug"]
+        old = flight["runs"].get(slug) or {}
+        started = {s["id"]: s for s in old.get("stories") or []}
+        kept = []
+        for s in stories:
+            was = started.get(s["id"]) or {}
+            since = was.get("since") if was.get("status") == s["status"] else now_ms()
+            kept.append({"id": s["id"], "name": s["title"], "status": s["status"], "since": since or now_ms()})
+        last = (state.get("history") or [{}])[-1]
+        flight["runs"][slug] = {
+            "mode": state["mode"], "stage": doing(state), "pr": state.get("pr"), "waiting": waiting,
+            "since": old["since"] if old.get("stage") == doing(state) and old.get("pr") == state.get("pr") else now_ms(),
+            "note": last.get("note") or "", "stories": kept}
+        flight["landed"] = False
+
+    def begin():
+        path = flight_file()
+        flight = read(path) if path else None
+        view = (flight or {}).get("view") or {}
+        # A list of bugs is one flight; anything else that starts is a new one.
+        joins = (flight and view.get("phase") != "landed" and state["mode"] == "fix"
+                 and all(r["mode"] == "fix" for r in flight["runs"].values()))
+        change(edit, state.get("language") or language_of(state.get("request") or ""), is_new=is_new and not joins)
+
+    quietly(begin)
+
+
+def route(stops, language):
+    """A list of bugs, before the first is fixed: [(run slug, name)]."""
+    def edit(flight):
+        flight["route"] = [{"id": i, "name": n} for i, n in stops]
+    quietly(change, edit, language or language_of(" ".join(n for _, n in stops)), is_new=True)
+
+
+def land():
+    """Everything on the route is dealt with; what was never started counts as skipped."""
+    path = flight_file()
+    if path and path.is_file():
+        quietly(change, lambda flight: flight.update(landed=True))
