@@ -77,7 +77,7 @@ Things change later. Every run first checks, in a few seconds, what it depends o
 | What | Where | In git? |
 |---|---|---|
 | Your answers (the profile) | `.git/autopilot/profile.json`, or `.autopilot/profile.json` to share with your team | only the shared one |
-| A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | yes, in the pull request; in a public repository no: `.git/autopilot/runs/` keeps them (`commit_artifacts`) |
+| A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | yes, in the pull request; in a public repository, or when GitHub does not say, no: `.git/autopilot/runs/` keeps them (`commit_artifacts`) |
 | Task worktrees | `~/<repo>-autopilot/<slug>` | no |
 | Permission rules and the token saver from `init` | `.claude/settings.local.json` | no |
 | Open runs (for the keep-going and compaction hooks) | `.git/autopilot/active/` | no |

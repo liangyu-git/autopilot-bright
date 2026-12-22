@@ -68,7 +68,9 @@ def gh_json(args, root):
 
 def remote_info(root):
     url = git("remote", "get-url", "origin", cwd=root, check=False)
-    m = re.search(r"(github\.com|gitlab\.com|bitbucket\.org)[:/]([^/]+)/([^/]+?)(\.git)?$", url)
+    # Also through an SSH alias for a second account (github.com-work) and with a port.
+    m = re.search(r"(?:^|//|@)(?:ssh\.|www\.)?(github\.com|gitlab\.com|bitbucket\.org)(?:-[\w.-]+)?(?::\d+(?=/))?[:/]"
+                  r"([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
     host = m.group(1) if m else ("other" if url else "none")
     slug = "%s/%s" % (m.group(2), m.group(3)) if m else ""
     return url, host, slug
@@ -77,17 +79,26 @@ def remote_info(root):
 def default_branch(root, repo_view, rules_text="", merged_bases=None):
     """The branch pull requests target. Repositories often merge into a branch that is not
     GitHub's default, so the rules and the recent pull requests count before the default."""
-    documented = collections.Counter(re.findall(r"--base[ =]([\w./-]+)", rules_text))
-    if documented:
+    heads = {line.split("refs/heads/", 1)[-1]
+             for line in git("ls-remote", "--heads", "origin", cwd=root, check=False).splitlines()}
+
+    def there(name):
+        return not heads or name in heads  # offline, or no remote yet: nothing to hold it against
+
+    # Other tools have a --base of their own.
+    documented = collections.Counter(
+        re.sub(r"^origin/", "", name).rstrip("./-")
+        for name in re.findall(r"gh pr create(?:[^\n`]|\\\n)*?--base[ =][\"']?([\w./-]+)", rules_text))
+    if documented and there(documented.most_common(1)[0][0]):
         name, n = documented.most_common(1)[0]
         return finding(name, "high", "the repo rules say --base %s (%d time(s))" % (name, n))
     if merged_bases:
         name, n = collections.Counter(merged_bases).most_common(1)[0]
-        if n * 2 > len(merged_bases):
+        if n * 2 > len(merged_bases) and there(name):
             return finding(name, "high", "%d of the last %d merged pull requests target %s"
                            % (n, len(merged_bases), name))
     head = git("symbolic-ref", "--short", "refs/remotes/origin/HEAD", cwd=root, check=False)
-    if head:
+    if head and there(head.split("/", 1)[1]):  # a clone does not hear of a default that was renamed
         return finding(head.split("/", 1)[1], "high", "origin/HEAD points at " + head)
     upstream = git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=root, check=False)
     if repo_view and repo_view.get("defaultBranchRef"):
@@ -295,11 +306,17 @@ def commit_convention(root, base, rules_text):
     }
 
 
+DEFAULT_PATTERN = "dev/{user}/{slug}"
+
+
 def branch_pattern(root, user, rules_text):
     refs = git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin", cwd=root,
                check=False).splitlines()
     names = [r.split("/", 1)[1] for r in refs if "/" in r and not r.endswith("/HEAD")]
-    names = [n for n in names if n not in ("main", "master", "develop", "dev")]
+    heads = names
+    # What bots open, and work that is no feature, says nothing about how people name theirs.
+    names = [n for n in names if n not in ("main", "master", "develop", "dev") and not re.match(
+        r"(dependabot|renovate|copilot|claude|gh-readonly-queue|(bug|hot)?fix|release)/|revert-", n)]
     two = collections.Counter()
     one = collections.Counter()
     for n in names:
@@ -327,11 +344,17 @@ def branch_pattern(root, user, rules_text):
         for hook in sorted((root / ".claude/hooks").iterdir()):
             if "branch" in hook.name:
                 evidence.append("a Claude hook guards branch names: .claude/hooks/" + hook.name)
+    # Git makes no dev/x beside a branch named dev.
+    wanted = (value or DEFAULT_PATTERN).replace("{user}", user)
+    in_the_way = [h for h in heads if wanted.startswith(h + "/")]
+    if in_the_way:
+        return finding("autopilot/{slug}", "medium", *evidence, "a branch named %s leaves no room for %s" % (in_the_way[0], wanted))
     return finding(value, confidence, *evidence)
 
 
 def merge_method(repo_api, rules_text):
     evidence = []
+    rules_text = re.sub(r"git (pull|rebase|fetch)[^\n`.]*", "", rules_text)  # how a branch is kept current
     if repo_api:
         allowed = [m for m, key in (("rebase", "allow_rebase_merge"), ("squash", "allow_squash_merge"),
                                      ("merge", "allow_merge_commit")) if repo_api.get(key)]
@@ -624,7 +647,7 @@ def main():
     root = repo_root(args.repo)
     url, host, slug = remote_info(root)
     online = host == "github.com" and not args.no_network
-    repo_view = gh_json(["repo", "view", "--json", "defaultBranchRef,visibility,isPrivate"], root) if online else None
+    repo_view = gh_json(["repo", "view", slug, "--json", "defaultBranchRef,visibility,isPrivate"], root) if online else None
     repo_api = gh_json(["api", "repos/" + slug], root) if online and slug else None
     actions = gh_json(["api", "repos/%s/actions/permissions" % slug], root) if online and slug else None
     user = git_user(slug, root) if online else None

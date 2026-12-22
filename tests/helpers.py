@@ -62,6 +62,7 @@ class Repo:
         profile = config.defaults(self.scan())
         profile["worktree_dir"] = str(Path(self.tmp.name) / "tasks")
         profile["user"] = "ana"
+        profile["commit_artifacts"] = True  # as in a private repository; nobody tells here
         profile.update(changes)
         self.script("config.py", "write", "--scope", "local", stdin=json.dumps(profile))
         return profile
