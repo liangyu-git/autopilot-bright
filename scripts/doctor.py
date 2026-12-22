@@ -40,11 +40,11 @@ def checks(root):
     add("git", "ok" if code == 0 else "fail", version, "install git")
     profile = load_profile(root, required=False)
     if not profile:
-        add("profile", "fail", "none", "run /autopilot-bright:init")
+        add("profile", "fail", "none", "run /autopilot:init")
         return out
     found = profile_mod.problems(profile)
     add("profile", "fail" if found else "ok", "; ".join(found) or "valid (%s)" % "+".join(profile["_scopes"]),
-        "run /autopilot-bright:init again")
+        "run /autopilot:init again")
     code, _ = run(["git", "ls-remote", "--exit-code", "--heads", "origin", profile.get("base_branch", "main")], cwd=root)
     add("origin", "ok" if code == 0 else "fail", "base branch %s reachable" % profile.get("base_branch")
         if code == 0 else "cannot read origin/%s" % profile.get("base_branch"), "check the remote and your credentials")

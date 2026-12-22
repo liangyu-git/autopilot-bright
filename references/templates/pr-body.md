@@ -40,4 +40,4 @@ these under it as extra sections. Mode-specific sections are marked. -->
 <Anything left out, skipped or blocked, and why. Or "Nothing.">
 
 ---
-<sub>Made by autopilot-bright: <team members who worked on it, as icon Name>.</sub>
+<sub>Made by autopilot: <team members who worked on it, as icon Name>.</sub>

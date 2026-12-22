@@ -1,5 +1,5 @@
 {
-  "description": "autopilot-bright: keep an open run going until it is done (like /goal, no model call), and restore where it was after a compaction.",
+  "description": "autopilot: keep an open run going until it is done (like /goal, no model call), and restore where it was after a compaction.",
   "hooks": {
     "Stop": [
       {

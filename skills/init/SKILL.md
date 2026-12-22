@@ -1,11 +1,11 @@
 ---
 name: init
-description: Sets autopilot-bright up in the current repository. Scans how the repository works (commit format, branch names, base branch, merge method, CI, test commands, rules files, Claude hooks), asks the user only what it cannot tell, with a recommended default for everything, names the team, saves the profile, adds the permissions unattended runs need, and rehearses every command a run will use against the repository's hooks. Use when the user says "set up autopilot", "init autopilot", "configure autopilot-bright", or before the first run in a repository; also to change the answers later.
+description: Sets autopilot up in the current repository. Scans how the repository works (commit format, branch names, base branch, merge method, CI, test commands, rules files, Claude hooks), asks the user only what it cannot tell, with a recommended default for everything, names the team, saves the profile, adds the permissions unattended runs need, and rehearses every command a run will use against the repository's hooks. Use when the user says "set up autopilot", "init autopilot", "configure autopilot", or before the first run in a repository; also to change the answers later.
 ---
 
-# Set up autopilot-bright in this repository
+# Set up autopilot in this repository
 
-The goal: after this, the user can start `/autopilot-bright:quick`, `:full` or `:fix` and walk
+The goal: after this, the user can start `/autopilot:quick`, `:full` or `:fix` and walk
 away. Ask as little as possible: every question has a recommended answer first, and a user who
 accepts every recommendation answers one screen.
 
@@ -110,9 +110,9 @@ Short, in the user's language:
 - what was set (the table, now final), where the profile lives;
 - the rehearsal result: "runs go unattended" or which steps will stop;
 - how to use it:
-  - `/autopilot-bright:quick <change>`: one change, one pull request;
-  - `/autopilot-bright:full <idea>`: PRD, epics, stories, every story built, one pull request;
-  - `/autopilot-bright:fix <issue links, a label, a bug-list PR or file>`: one pull request per bug;
-  - `/autopilot-bright:status`, `:doctor`, `:update`;
+  - `/autopilot:quick <change>`: one change, one pull request;
+  - `/autopilot:full <idea>`: PRD, epics, stories, every story built, one pull request;
+  - `/autopilot:fix <issue links, a label, a bug-list PR or file>`: one pull request per bug;
+  - `/autopilot:status`, `:doctor`, `:update`;
 - on a laptop, keep it awake during long runs (macOS: `caffeinate -i`); for a run with no
-  terminal at all: `claude -p "/autopilot-bright:full <idea>" --permission-mode auto`.
+  terminal at all: `claude -p "/autopilot:full <idea>" --permission-mode auto`.

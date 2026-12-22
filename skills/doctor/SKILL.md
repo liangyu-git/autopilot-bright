@@ -1,6 +1,6 @@
 ---
 name: doctor
-description: Checks that autopilot-bright can run unattended in the current repository - Python and git, the profile, the remote, gh sign-in, the worktree folder, verify tools, and a rehearsal of every command a run uses against the repository's hooks - and explains how to fix each problem. Use when the user asks to check autopilot, when a run stopped for a permission prompt, or after changing the repository's hooks or CI.
+description: Checks that autopilot can run unattended in the current repository - Python and git, the profile, the remote, gh sign-in, the worktree folder, verify tools, and a rehearsal of every command a run uses against the repository's hooks - and explains how to fix each problem. Use when the user asks to check autopilot, when a run stopped for a permission prompt, or after changing the repository's hooks or CI.
 ---
 
 # Autopilot doctor

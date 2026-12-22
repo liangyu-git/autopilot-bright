@@ -81,9 +81,9 @@ def main():
     if args.json:
         emit(report)
         return
-    print("autopilot-bright %s in %s" % (report["plugin_version"] or "?", root))
+    print("autopilot %s in %s" % (report["plugin_version"] or "?", root))
     if not profile:
-        print("not set up here yet: run /autopilot-bright:init")
+        print("not set up here yet: run /autopilot:init")
         return
     p = report["profile"]
     print("profile (%s): base %s, branches %s, commits %s, merge %s (%s)" % (

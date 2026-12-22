@@ -1,14 +1,14 @@
 ---
 name: update
-description: Updates autopilot-bright and brings the repository's profile up to date with the new version - new settings get their recommended defaults, and only settings that need a person's choice are asked. Use when the user says "update autopilot", after the plugin was updated, or when status shows the profile is older than the plugin.
+description: Updates autopilot and brings the repository's profile up to date with the new version - new settings get their recommended defaults, and only settings that need a person's choice are asked. Use when the user says "update autopilot", after the plugin was updated, or when status shows the profile is older than the plugin.
 ---
 
-# Update autopilot-bright
+# Update autopilot
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
 
-1. Tell the user the plugin itself updates with `/plugin update autopilot-bright` (or
-   `claude plugin update autopilot-bright@autopilot-bright`) and that Claude Code then needs a
+1. Tell the user the plugin itself updates with `/plugin update autopilot` (or
+   `claude plugin update autopilot@autopilot-bright`) and that Claude Code then needs a
    restart. Skip this when they already did it.
 2. Compare the profile with the current defaults:
    ```

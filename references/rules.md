@@ -9,7 +9,7 @@ win over this file wherever they differ.
   sent you here gives their absolute paths. Run scripts as `python3 {scripts}/<name>.py` with the
   path written out.
 - **The profile** is what `python3 {scripts}/config.py show` prints. Read it once at the start.
-  No profile: stop and tell the user to run `/autopilot-bright:init`.
+  No profile: stop and tell the user to run `/autopilot:init`.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout is never touched.
 - **The run** is the folder `tickets.py new` printed, inside the task worktree.

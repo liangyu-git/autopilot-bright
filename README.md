@@ -1,4 +1,4 @@
-# autopilot-bright
+# autopilot
 
 Hand Claude Code a change, an idea or a list of bugs, and walk away. A small named team plans
 it, builds it, reviews it and verifies it, and you come back to draft pull requests with every
@@ -9,19 +9,20 @@ and opens pull requests the way your team already does. Then it rehearses every 
 will use against your repository's Claude Code hooks, so a run does not stop halfway to wait for
 a click.
 
-One plugin, no other skills or frameworks to install. Python 3.8+ standard library only.
+One plugin, `autopilot` (its skills are `/autopilot:<name>`; the repository and marketplace are
+`autopilot-bright`), no other skills or frameworks to install. Python 3.8+ standard library only.
 
 ## Install
 
 ```
 /plugin marketplace add liangyu-git/autopilot-bright
-/plugin install autopilot-bright@autopilot-bright
+/plugin install autopilot@autopilot-bright
 ```
 
 Then, in the repository you want it to work on:
 
 ```
-/autopilot-bright:init
+/autopilot:init
 ```
 
 `init` scans the repository and shows what it found. In the common case you answer one screen
@@ -36,12 +37,12 @@ of four questions, each with a recommended answer:
 
 | Command | What you get |
 |---|---|
-| `/autopilot-bright:quick <change>` | One change (a screen tweak, a new field, a small feature) as one reviewed, verified draft pull request. |
-| `/autopilot-bright:full <idea>` | A PRD with a critique, UX and technical design, epics and stories, every story built and reviewed, one pull request. Send feedback later and it runs change mode on the same pull request. |
-| `/autopilot-bright:fix <bugs>` | One pull request per bug, each with a failing test first and its root cause. Bugs can be issue links, a label, a pull request that adds bug documents, a Markdown list, or words. Run it again to pick up new bugs and answer review comments. |
-| `/autopilot-bright:status` | The profile, the team, every task in progress and its stage, open autopilot pull requests. |
-| `/autopilot-bright:doctor` | Checks that runs can go unattended here, and how to fix what cannot. |
-| `/autopilot-bright:update` | Brings the profile up to date after a plugin update. |
+| `/autopilot:quick <change>` | One change (a screen tweak, a new field, a small feature) as one reviewed, verified draft pull request. |
+| `/autopilot:full <idea>` | A PRD with a critique, UX and technical design, epics and stories, every story built and reviewed, one pull request. Send feedback later and it runs change mode on the same pull request. |
+| `/autopilot:fix <bugs>` | One pull request per bug, each with a failing test first and its root cause. Bugs can be issue links, a label, a pull request that adds bug documents, a Markdown list, or words. Run it again to pick up new bugs and answer review comments. |
+| `/autopilot:status` | The profile, the team, every task in progress and its stage, open autopilot pull requests. |
+| `/autopilot:doctor` | Checks that runs can go unattended here, and how to fix what cannot. |
+| `/autopilot:update` | Brings the profile up to date after a plugin update. |
 
 ## The team
 
@@ -109,7 +110,7 @@ ones a person should confirm first.
   way.
 - **Heavy work in subagents.** Each story's build, each review and each critique runs in a
   subagent that returns a short summary, so the conductor's context stays small.
-- **No terminal at all:** `claude -p "/autopilot-bright:full <idea>" --permission-mode auto`.
+- **No terminal at all:** `claude -p "/autopilot:full <idea>" --permission-mode auto`.
 
 ## Develop
 
@@ -121,7 +122,7 @@ claude plugin validate .
 ## Acknowledgements
 
 The way the team splits planning into PRD, design, epics and stories is inspired by the
-[BMad Method](https://github.com/bmad-code-org/BMAD-METHOD). autopilot-bright is an
+[BMad Method](https://github.com/bmad-code-org/BMAD-METHOD). autopilot is an
 independent project, not affiliated with or endorsed by BMad Code, LLC, and contains none of its
 code.
 

@@ -97,7 +97,7 @@ def load_profile(start=None, required=True):
     if not found:
         if required:
             raise SystemExit(
-                "no autopilot profile in this repository; run /autopilot-bright:init first"
+                "no autopilot profile in this repository; run /autopilot:init first"
             )
         return None
     merged["_scopes"] = found
