@@ -24,7 +24,8 @@ class Repo:
         self.home.mkdir()
         self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-                    "GIT_COMMITTER_EMAIL": "t@t"}
+                    "GIT_COMMITTER_EMAIL": "t@t",
+                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}  # no test asks for a new version
         self.origin = base / "origin.git"
         self.root = base / "app"
         self.git("init", "-q", "--bare", str(self.origin), cwd=base)
