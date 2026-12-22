@@ -1,10 +1,11 @@
 """Unattended rehearsal: run every command form autopilot will use through this repository's
-Claude Code PreToolUse hooks, and report which ones would stop for a person.
+Claude Code PreToolUse hooks and permission rules, and report which ones would stop for a person.
 
     sh run rehearse.py [--repo DIR] [--json]
 
 Nothing runs but the hooks themselves: each gets the hook input a real Bash call would give it.
-A form that asks or is denied is shown with the hook's reason and the form to use instead.
+A form that asks or is denied is shown with the hook's reason or the rule. A form no rule allows is
+reported only where autopilot's own rules are used: without them the user runs in auto mode, or answers.
 Exit code 0 when every form passes, 1 when any would stop a run.
 """
 
@@ -90,9 +91,9 @@ BEFORE = re.compile(r"(?:\w+=(?:%s|[^\s'\"\\])*|(?:timeout|time|nice|nohup|stdbu
 COMPOUND = re.compile(r"(?:if|for|while|until|case|select|function|env|xargs|eval|exec|sudo|(?:ba|da|z)?sh\s+-\w*c)\b|\[\[|\{|\w+\s*\(")
 
 
-def parts_of(command):
-    """The single commands in a Bash input, each also without what stands before it; None when the
-    input cannot be taken apart here."""
+def split(command):
+    """The single commands in a Bash input, each as a list: as written, then without what stands before
+    it. None when the input cannot be taken apart here."""
     heredoc = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n(.*?)^\s*\3$", re.S | re.M)
     if any(not m.group(2) and re.search(r"\$\(|`", m.group(4)) for m in heredoc.finditer(command)):
         return None
@@ -107,22 +108,50 @@ def parts_of(command):
             part = part[1:].strip()
         if part.endswith(")") and "(" not in part:
             part = part[:-1].strip()
-        out.append(part)
+        out.append([part])
         while BEFORE.match(part):
             part = part[BEFORE.match(part).end():]
-            out.append(part)
+            out[-1].append(part)
         if COMPOUND.match(part):
             return None
-    return out
+    return [ways for ways in out if ways[0]]
+
+
+def parts_of(command):
+    """Every way to write each single command, in one list; None as in split()."""
+    ways = split(command)
+    return None if ways is None else [part for one in ways for part in one]
+
+
+def covers(pattern, part):
+    """Whether the pattern of a Bash rule covers one command."""
+    if pattern in (None, "", "*"):
+        return True
+    pattern = re.sub(r":\*$", " *", pattern)
+    regex = ".*".join(re.escape(piece) for piece in pattern.split("*"))
+    if pattern.endswith(" *") and pattern.count("*") == 1:
+        regex = re.escape(pattern[:-2]) + r"(\s.*)?"
+    return bool(re.fullmatch(regex, part, re.S))
+
+
+def bash_pattern(rule):
+    """The pattern of a permission rule for Bash, None when it has none; False for another tool."""
+    m = re.fullmatch(r"\s*(\w+|\*)\s*(?:\((.*)\))?\s*", rule, re.S)
+    return m.group(2) if m and m.group(1) in ("Bash", "*") else False
+
+
+def rule_covers(rule, command):
+    pattern = bash_pattern(rule)
+    parts = parts_of(command)
+    return pattern is not False and any(covers(pattern, part) for part in ([command] if parts is None else parts))
 
 
 def applies(hook, command):
     """Whether the hook's `if`, one permission rule, lets it run for this command."""
-    rule = re.fullmatch(r"\s*(\w+)\s*(?:\((.*)\))?\s*", hook.get("if") or "Bash", re.S)
-    if not rule:
+    if not re.fullmatch(r"\s*\w+\s*(\(.*\))?\s*", hook.get("if") or "Bash", re.S):
         return True
-    tool, pattern = rule.groups()
-    if tool != "Bash":
+    pattern = bash_pattern(hook.get("if") or "Bash")
+    if pattern is False:
         return False
     if pattern in (None, "", "*"):
         return True
@@ -135,25 +164,57 @@ def applies(hook, command):
             return True  # Claude Code runs it: it cannot know what the shell fills in
         for inner in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", command):
             parts += parts_of(inner[0] or inner[1]) or [""]
-    regex = ".*".join(re.escape(piece) for piece in pattern.split("*"))
-    if pattern.endswith(" *") and pattern.count("*") == 1:
-        regex = re.escape(pattern[:-2]) + r"(\s.*)?"
-    return any(re.fullmatch(regex, part, re.S) for part in parts)
+    return any(covers(pattern, part) for part in parts)
+
+
+def settings(root):
+    """What the settings files hold that Claude Code reads; the last wins where they disagree."""
+    for f in (Path.home() / ".claude/settings.json", root / ".claude/settings.json", root / ".claude/settings.local.json"):
+        if f.is_file():
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                yield f, data
+
+
+def permissions(root):
+    """The permission rules of all of them together: they add up."""
+    out = {"deny": [], "ask": [], "allow": [], "mode": ""}
+    for _, data in settings(root):
+        found = data.get("permissions") or {}
+        for kind in ("deny", "ask", "allow"):
+            out[kind] += found.get(kind) or []
+        out["mode"] = found.get("defaultMode") or out["mode"]
+    return out
+
+
+# Claude Code runs these without asking, in the folders it works in.
+READ_ONLY = re.compile(r"(ls|cat|echo|pwd|head|tail|grep|find|wc|which|diff|stat|du|cd|true|test|\[)(\s|$)")
+
+
+def rule_stop(rules, command):
+    """The permission rule that stops a command, as a stop, or None."""
+    for kind in ("deny", "ask"):
+        for rule in rules[kind]:
+            if rule_covers(rule, command):
+                return {"hook": rule, "decision": kind, "reason": "a permission rule in the settings"}
+    is_ours = any(re.search(r"/scripts/run \*\)$", rule) for rule in rules["allow"])
+    if not is_ours or rules["mode"] in ("auto", "bypassPermissions"):
+        return None
+    patterns = [bash_pattern(rule) for rule in rules["allow"]]
+    ways = split(command)
+    if ways is not None and all(any(READ_ONLY.match(way) or any(p is not False and covers(p, way) for p in patterns)
+                                    for way in one) for one in ways):
+        return None
+    return {"hook": "no allow rule", "decision": "ask", "reason": "add one with config.py permissions --apply"}
 
 
 def bash_hooks(root):
     """The PreToolUse hooks for Bash that can stop a command, from every settings file Claude reads."""
-    # The last file wins where they disagree.
-    files = [Path.home() / ".claude/settings.json", root / ".claude/settings.json",
-             root / ".claude/settings.local.json"]
     hooks, is_off = [], False
-    for f in files:
-        if not f.is_file():
-            continue
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-        except ValueError:
-            continue
+    for f, data in settings(root):
         is_off = data.get("disableAllHooks", is_off)
         for entry in (data.get("hooks") or {}).get("PreToolUse") or []:
             if not matches_bash(entry.get("matcher") or ""):
@@ -226,9 +287,10 @@ def main():
     root = repo_root(args.repo)
     profile = load_profile(root, required=False) or {}
     hooks = bash_hooks(root)
+    rules = permissions(root)
     results = []
     for purpose, command in forms(profile, root):
-        stops = []
+        stops = [stop for stop in [rule_stop(rules, command)] if stop]
         for hook in hooks:
             if not applies(hook, command):
                 continue

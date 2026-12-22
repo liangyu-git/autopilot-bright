@@ -373,7 +373,7 @@ class PermissionsTest(unittest.TestCase):
             path = repo.root / ".claude/settings.local.json"
             path.parent.mkdir()
             path.write_text(json.dumps({"env": dict({"MINE": "1"}, **({"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": before} if before else {})),
-                                        "permissions": {"allow": ["Bash(git stash:*)", "Bash(git stash list)"]}}))
+                                        "permissions": {"allow": ["Bash(sh /p/scripts/run *)", "Bash(git stash:*)", "Bash(git stash list)"]}}))
             for step in steps:
                 if step == "apply":
                     repo.script("config.py", "permissions", "--apply")

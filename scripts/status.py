@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import TEAM, current_branch, emit, git, load_profile, main_root, member, read_json, run_of_branch  # noqa: E402
+from config import branch_prefixes  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
@@ -73,10 +74,7 @@ def main():
         report["tasks"] = worktrees(profile, root)
         prs = open_prs(root)
         if prs is not None:
-            prefix = (profile.get("branch_template") or "").split("{slug}")[0].replace("{user}", profile.get("user") or "")
-            fix_prefix = (profile.get("fix_branch_template") or "").split("{id}")[0].replace("{user}", profile.get("user") or "")
-            report["open_prs"] = [p for p in prs if prefix and p["headRefName"].startswith(prefix)
-                                  or fix_prefix and p["headRefName"].startswith(fix_prefix)]
+            report["open_prs"] = [p for p in prs if p["headRefName"].startswith(tuple(branch_prefixes(profile)))]
     if args.json:
         emit(report)
         return
