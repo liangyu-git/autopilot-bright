@@ -7,11 +7,13 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python: ["3.8", "3.12"]
+        # The oldest Python the plugin supports and a current one, from the official images
+        # (they include git, which the tests drive).
+        python: ["3.8", "3.13"]
+    container: python:${{ matrix.python }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: python -m unittest discover -s tests -v
