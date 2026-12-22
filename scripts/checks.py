@@ -2,14 +2,16 @@
 
     sh run checks.py <pr> [--minutes N]
 
-Run it in the background: it may take as long as the CI does. It waits for the first check to appear
-(right after a push there is none), then until all are through, or one has failed. Exit code:
+Run it in the background: it may take as long as the CI does. Right after a push there is no check, and
+the first ones there may be quick ones, minutes before the real CI. So "passed" means: all are through,
+and nothing new came for a while. A failure ends it at once. Exit code:
 
     0  every check passed
     1  a check failed; its name and link are printed
-    3  no check appeared: this repository runs none for this pull request
+    3  no check appeared
     4  still running after --minutes (the profile's ci.timeout_minutes)
-    5  GitHub cannot be asked, or the pull request is not at this commit
+    5  it could not find out: GitHub cannot be asked, the pull request is not at this commit, ...
+    6  the pull request conflicts with its base branch, and GitHub runs no workflow for it
 """
 
 import argparse
@@ -28,20 +30,22 @@ WAITING = ("PENDING", "EXPECTED")
 
 
 def look(pr):
-    """(the pull request's head, its checks, what went wrong)"""
+    """(the pull request's head, its checks, whether it conflicts with its base, what went wrong)"""
     try:
-        p = subprocess.run(["gh", "pr", "view", pr, "--json", "headRefOid,statusCheckRollup"],
+        p = subprocess.run(["gh", "pr", "view", pr, "--json", "headRefOid,statusCheckRollup,mergeable,mergeStateStatus"],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=60)
         if p.returncode:
-            return None, [], p.stderr.strip()
+            return None, [], False, p.stderr.strip()
         data = json.loads(p.stdout)
-        return data["headRefOid"], data.get("statusCheckRollup") or [], ""
+        conflicts = data.get("mergeable") == "CONFLICTING" or data.get("mergeStateStatus") == "DIRTY"
+        return data["headRefOid"], data.get("statusCheckRollup") or [], conflicts, ""
     except (OSError, ValueError, subprocess.TimeoutExpired) as e:
-        return None, [], str(e)
+        return None, [], False, str(e)
 
 
 def read(rollup):
-    """[(name, passed | failed | waiting, how it ended, link)], a check that was run again only once."""
+    """[(name, passed | failed | cancelled | waiting, how it ended, link)]: the last attempt of each check.
+    A run that a newer one of the same workflow replaced is cancelled, and says nothing about the commit."""
     latest = {}
     for c in rollup:
         if c.get("__typename") == "StatusContext":
@@ -51,46 +55,58 @@ def read(rollup):
         else:
             name = " / ".join(x for x in (c.get("workflowName"), c.get("name")) if x)
             end, link = c.get("conclusion") or "", c.get("detailsUrl") or ""
-            state = "waiting" if c.get("status") != "COMPLETED" else "passed" if end in PASSED else "failed"
+            state = "waiting" if c.get("status") != "COMPLETED" else "passed" if end in PASSED else (
+                "cancelled" if end == "CANCELLED" else "failed")
             # Two workflows may share a name; a second attempt has the same run.
             run = re.search(r"/actions/runs/(\d+)", link)
             key, started = (name, run.group(1) if run else ""), c.get("startedAt") or ""
         if key not in latest or started >= latest[key][0]:
             latest[key] = (started, (name, state, end.lower(), link))
-    return [check for _, check in latest.values()]
+    newest = {}
+    for started, check in latest.values():
+        newest[check[0]] = max(started, newest.get(check[0], ""))
+    return [check for started, check in latest.values() if check[1] != "cancelled" or started == newest[check[0]]]
 
 
-def wait(pr, head, minutes, first, every):
-    began = time.monotonic()
-    seen, through, trouble = False, None, ""
+def wait(pr, head, minutes, first, quiet, every):
+    """(exit code, what to say). `first`: minutes until the first check must be there; `quiet`: minutes
+    without any change after which nothing new is expected."""
+    began = changed = time.monotonic()
+    first = min(first, minutes)
+    seen, before, conflicted = False, None, False
     while True:
-        there, rollup, error = look(pr)
+        there, rollup, conflicts, error = look(pr)
         checks = read(rollup) if there == head else []
+        trouble = ""
         if error:
             trouble = "GitHub cannot be asked: " + error
         elif there != head:
             trouble = "pull request #%s is at %s, not at %s that is checked out here: push first" % (
                 pr, there[:9], head[:9])
+            if seen:
+                return 5, trouble  # somebody pushed while this was waiting
+        elif conflicts and conflicted:
+            return 6, "pull request #%s conflicts with its base branch: rebase, solve it, push, wait again" % pr
         else:
-            trouble = ""
-        if seen and there and there != head:
-            return 5, trouble  # somebody pushed while this was waiting
+            conflicted = conflicts  # right after a push GitHub may still speak of the commit before
+        now = time.monotonic()
+        if not trouble and checks != before:
+            before, changed = checks, now
         failed = [c for c in checks if c[1] == "failed"]
+        waiting = [c[0] for c in checks if c[1] == "waiting"]
+        spent, calm = (now - began) / 60, (now - changed) / 60 >= quiet
+        seen = seen or bool(checks)
+        if checks and not waiting and spent >= first and calm:
+            failed = failed or [c for c in checks if c[1] == "cancelled"]
+            if not failed:
+                return 0, "%d checks passed on %s" % (len(checks), head[:9])
         if failed:
             return 1, "\n".join("%s: %s %s" % (name, end, link) for name, _, end, link in failed)
-        if checks:
-            seen = True
-            waiting = [c[0] for c in checks if c[1] == "waiting"]
-            # A second workflow may start late: all through counts when it holds for another look.
-            if not waiting and through == len(checks):
-                return 0, "%d checks passed on %s" % (len(checks), head[:9])
-            through = None if waiting else len(checks)
-        spent = (time.monotonic() - began) / 60
         if not seen and spent > first:
             return (5, trouble) if trouble else (3, "no check appeared within %g minutes" % first)
         if spent > minutes:
             return (5, trouble) if trouble else (4, "still running after %g minutes: %s" % (
-                minutes, ", ".join(waiting) or "the last look"))
+                minutes, ", ".join(waiting) or "all through, but only just"))
         time.sleep(every)
 
 
@@ -99,11 +115,15 @@ def main():
     ap.add_argument("pr")
     ap.add_argument("--minutes", type=float)
     ap.add_argument("--first", type=float, default=3, help="minutes until the first check must be there")
+    ap.add_argument("--quiet", type=float, default=2.5, help="minutes without a change before all through counts")
     ap.add_argument("--every", type=float, default=15, help="seconds between two looks")
     a = ap.parse_args()
-    ci = (load_profile(required=False) or {}).get("ci") or {}
-    code, text = wait(a.pr.lstrip("#"), git("rev-parse", "HEAD"), a.minutes or ci.get("timeout_minutes") or 90,
-                      a.first, a.every)
+    try:
+        ci = (load_profile(required=False) or {}).get("ci") or {}
+        code, text = wait(a.pr.lstrip("#"), git("rev-parse", "HEAD"), a.minutes or ci.get("timeout_minutes") or 90,
+                          a.first, a.quiet, a.every)
+    except (Exception, SystemExit) as e:  # exit code 1 means a failed check, nothing else
+        code, text = 5, "checks.py could not go on: %s" % (e if isinstance(e, SystemExit) else repr(e))
     print(text)
     sys.exit(code)
 
