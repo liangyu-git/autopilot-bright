@@ -58,6 +58,21 @@ class RunTestCase(unittest.TestCase):
         git("push", "-q", "origin", "main")
         git("push", "-q", "origin", ":" + branch)
 
+    def fake_gh(self, branch, prs):
+        """gh that knows the merged pull requests of one branch."""
+        folder = Path(self.repo.tmp.name) / "bin"
+        folder.mkdir(exist_ok=True)
+        (folder / "prs.json").write_text(json.dumps(prs))
+        (folder / "gh").write_text('#!/bin/sh\n[ "$1 $2" = "pr list" ] || exit 1\n'
+                                  '[ "$4" = "%s" ] && exec cat "%s/prs.json"\necho "[]"\n' % (branch, folder))
+        (folder / "gh").chmod(0o755)
+        self.repo.env["PATH"] = "%s%s%s" % (folder, os.pathsep, self.repo.env["PATH"])
+
+    def grow(self, path, name):
+        (path / name).write_text(name)
+        self.repo.git("add", "-A", cwd=path)
+        self.repo.git("commit", "-q", "-m", "feat: " + name, cwd=path)
+
 
 class WhichRunTest(RunTestCase):
     def test_the_run_of_the_branch_is_meant_however_many_were_merged(self):
@@ -178,14 +193,6 @@ class SlugTest(RunTestCase):
 
 
 class MergedTest(RunTestCase):
-    def fake_gh(self, prs):
-        folder = Path(self.repo.tmp.name) / "bin"
-        folder.mkdir(exist_ok=True)
-        (folder / "prs.json").write_text(json.dumps(prs))
-        (folder / "gh").write_text('#!/bin/sh\n[ "$1 $2" = "pr list" ] && exec cat "%s/prs.json"\nexit 1\n' % folder)
-        (folder / "gh").chmod(0o755)
-        self.repo.env["PATH"] = "%s%s%s" % (folder, os.pathsep, self.repo.env["PATH"])
-
     def test_a_merged_branch_is_not_resumed_and_a_free_start_is_named(self):
         for how in ("merge", "rebase", "squash"):
             path, branch = self.run_on(how)
@@ -197,7 +204,7 @@ class MergedTest(RunTestCase):
                 self.repo.git("commit", "-q", "-m", "feat: more", cwd=path)
                 self.repo.git("push", "-q", "origin", "HEAD:" + branch, cwd=path)
                 sha = self.repo.git("rev-parse", "HEAD", cwd=path)
-                self.fake_gh([{"number": 9, "headRefOid": sha}])
+                self.fake_gh(branch, [{"number": 9, "headRefOid": sha}])
             self.merge(branch, how)
             with self.subTest(how, worktree=True):
                 said = self.refused("task.py", "start", how)
@@ -216,17 +223,81 @@ class MergedTest(RunTestCase):
         self.assertIn("task.py start fix-12-2 --kind fix --id 12-2", said)
         self.assertFalse(self.start("fix-12-2", "--kind", "fix", "--id", "12-2")["resumed"])
 
+    def test_a_merged_run_whose_records_stay_on_the_machine_and_whose_branch_is_gone(self):
+        self.repo.setup_profile(commit_artifacts=False)
+        path, branch = self.run_on("login")
+        self.repo.script("task.py", "finish", "login", "--delete-branch")
+        kept = self.repo.root / ".git/autopilot/runs"
+        (kept / "login-2").mkdir()
+        self.repo.git("push", "-q", "origin", ":" + branch)
+        self.assertIn("task.py start login-3", self.refused("task.py", "start", "login"))
+        shutil.rmtree(str(kept / "login"))
+        self.fake_gh(branch, [{"number": 9, "headRefOid": "0" * 40}])
+        self.assertIn("#9", self.refused("task.py", "start", "login"))
+
     def test_open_new_and_reused_branches_resume(self):
-        self.fake_gh([{"number": 9, "headRefOid": "0" * 40}])
         self.start("empty")
         self.repo.script("task.py", "finish", "empty")
         self.assertTrue(self.start("empty")["resumed"])
         path, branch = self.run_on("again")
+        self.fake_gh(branch, [{"number": 9, "headRefOid": "0" * 40}])
         self.merge(branch, "rebase")
         (path / "later.txt").write_text("x")
         self.repo.git("add", "-A", cwd=path)
         self.repo.git("commit", "-q", "-m", "feat: later", cwd=path)
         self.assertTrue(self.start("again")["resumed"])
+
+
+class SquashTest(RunTestCase):
+    def test_a_pull_request_that_went_on_elsewhere_counts(self):
+        path, branch = self.run_on("login")
+        self.grow(path, "two")
+        mine = self.repo.git("rev-parse", "HEAD", cwd=path)
+        self.grow(path, "three")
+        theirs = self.repo.git("rev-parse", "HEAD", cwd=path)
+        self.repo.git("push", "-q", "origin", "HEAD:" + branch, "HEAD:refs/pull/9/head", cwd=path)
+        self.merge(branch, "squash")
+        self.repo.git("reset", "-q", "--hard", mine, cwd=path)
+        # The last commits were made on another machine: this clone has never seen them.
+        self.repo.git("reflog", "expire", "--expire=now", "--all", cwd=path)
+        self.repo.git("fetch", "-q", "--prune", "origin")
+        self.repo.git("prune", "--expire=now")
+        self.assertNotEqual(subprocess.run(["git", "cat-file", "-e", theirs], cwd=str(self.repo.root),
+                                           stderr=subprocess.DEVNULL).returncode, 0)
+        self.fake_gh(branch, [{"number": 9, "headRefOid": theirs}])
+        self.assertIn("#9", self.refused("task.py", "start", "login"))
+
+    def test_a_squash_is_seen_without_github_and_later_work_is_not_lost(self):
+        path, branch = self.run_on("login")
+        self.grow(path, "two")
+        (path / ".autopilot/runs/login/decisions.md").write_text("later")
+        self.repo.git("commit", "-q", "-am", "docs: record", cwd=path)
+        self.repo.git("push", "-q", "origin", "HEAD:" + branch, cwd=path)
+        self.merge(branch, "squash")
+        self.assertIn("task.py finish login", self.refused("task.py", "start", "login"))
+        self.grow(path, "after")
+        self.assertTrue(self.start("login")["resumed"])
+        self.assertIn("unpushed", self.refused("task.py", "finish", "login"))
+        self.repo.git("reset", "-q", "--hard", "HEAD~1", cwd=path)
+        self.repo.script("task.py", "finish", "login")
+        self.assertIn("task.py start login-2", self.refused("task.py", "start", "login"))
+
+    def test_a_squash_with_a_solved_conflict_is_known_by_its_records(self):
+        path, branch = self.run_on("login")
+        git = self.repo.git
+        self.grow(path, "two")
+        (path / ".autopilot/runs/login/decisions.md").write_text("last")
+        git("commit", "-q", "-am", "docs: record", cwd=path)
+        git("push", "-q", "origin", "HEAD:" + branch, cwd=path)
+        git("fetch", "-q", "origin")
+        git("merge", "-q", "--squash", "origin/" + branch)
+        (self.repo.root / "two").write_text("solved another way")
+        git("add", "-A")
+        git("commit", "-q", "-m", "feat: squashed")
+        git("push", "-q", "origin", "main")
+        self.assertIn("login-2", self.refused("task.py", "start", "login"))
+        self.grow(path, "after")
+        self.assertTrue(self.start("login")["resumed"])
 
 
 class FinishTest(RunTestCase):
