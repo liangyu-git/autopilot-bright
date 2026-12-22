@@ -192,7 +192,8 @@ def profile_checks(root, profile):
         words = [w for w in (group.get("run") or "").split() if not re.match(r"^\w+=", w)]
         tool = words[0] if words else ""
         cwd = root / (group.get("cwd") or ".")
-        local = tool.startswith(("./", "../", "/")) and (cwd / tool).exists()
+        # What the setup of a task's worktree installs is not in this checkout yet.
+        local = "/" in tool and ((cwd / tool).exists() or tool.startswith(("vendor/", "node_modules/")))
         if tool and not local and tool not in ("cd", "ssh") and not shutil.which(tool):
             result(out, "verify", "warn", "%s is not installed here, and the check \"%s\" uses it"
                    % (tool, group.get("run")), "install %s, or /autopilot:init to change the check" % tool)

@@ -110,5 +110,89 @@ class TrailerTest(unittest.TestCase):
         self.assertEqual(self.attribution(10, "\n\nCo-Authored-By: Claude <noreply@anthropic.com>"), ("used", "allowed"))
 
 
+class ToolchainTest(unittest.TestCase):
+    def found(self, files):
+        with tempfile.TemporaryDirectory() as tmp:
+            for rel, text in files.items():
+                path = Path(tmp) / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+                if rel.endswith(("gradlew", "mvnw")):
+                    path.chmod(0o755)
+            cmds, _ = scan.commands(Path(tmp))
+            return config.defaults({"commands": cmds})
+
+    def checks(self, files):
+        return [(v["cwd"], v["run"]) for v in self.found(files)["verify"]]
+
+    def test_pytest_without_a_pyproject(self):
+        test = {"tests/test_app.py": "def test_x(): pass\n"}
+        for name, text in (("pytest.ini", "[pytest]\n"), ("tests/conftest.py", ""), ("setup.cfg", "[tool:pytest]\n"),
+                           ("tox.ini", "[tox]\n\n[pytest]\n"), ("requirements-dev.txt", "ruff\npytest>=8\n"),
+                           ("requirements/test.txt", "pytest-cov\npytest\n")):
+            self.assertEqual(self.checks(dict(test, **{name: text})), [(".", "python3 -m pytest")], name)
+        self.assertEqual(self.checks(dict(test, **{"requirements.txt": "flask\n"})),
+                         [(".", "python3 -m unittest discover -s tests")])
+
+    def test_pytest_in_a_folder_of_its_own(self):
+        self.assertEqual(self.checks({"api/requirements.txt": "flask\npytest\n", "api/tests/test_a.py": ""}),
+                         [("api", "python3 -m pytest")])
+
+    def test_a_pyproject_that_does_not_name_pytest(self):
+        self.assertEqual(self.checks({"pyproject.toml": "[project]\nname = 'x'\n", "uv.lock": "", "tests/conftest.py": ""}),
+                         [(".", "uv run pytest")])
+        self.assertEqual(self.checks({"pyproject.toml": "[project]\nname = 'x'\n", "tests/test_a.py": ""}),
+                         [(".", "python3 -m unittest discover -s tests")])
+
+    def test_gradle(self):
+        module = {"settings.gradle.kts": "", "build.gradle.kts": "", "app/build.gradle.kts": "",
+                  "app/src/test/java/ATest.java": ""}
+        self.assertEqual(self.checks(dict(module, gradlew="")), [(".", "./gradlew test")])
+        self.assertEqual(self.checks(module), [(".", "gradle test")])
+        self.assertEqual(self.checks({"build.gradle": "", "gradlew": ""}), [], "no tests, no test command")
+        self.assertEqual(self.checks({"build.gradle.kts": "", "gradlew": "", "src/commonTest/kotlin/A.kt": ""}),
+                         [(".", "./gradlew check")])
+
+    def test_a_wrapper_that_lost_its_executable_bit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for rel in ("pom.xml", "mvnw"):
+                (Path(tmp) / rel).write_text("")
+            self.assertEqual(scan.commands(Path(tmp))[0][0]["commands"]["test"], "sh mvnw -q test")
+
+    def test_maven(self):
+        self.assertEqual(self.checks({"pom.xml": "", "mvnw": "", "core/pom.xml": ""}), [(".", "./mvnw -q test")])
+        self.assertEqual(self.checks({"pom.xml": ""}), [(".", "mvn -q test")])
+        self.assertEqual(self.checks({"server/pom.xml": ""}), [("server", "mvn -q test")])
+
+    def test_dotnet(self):
+        test = '<PackageReference Include="Microsoft.NET.Test.Sdk" />'
+        self.assertEqual(self.checks({"App.sln": "", "tests/App.Tests/App.Tests.csproj": test}), [(".", "dotnet test")])
+        self.assertEqual(self.checks({"A.sln": "", "B.sln": "", "T/T.csproj": test}), [(".", "dotnet test A.sln")])
+        self.assertEqual(self.checks({"src/App/App.csproj": "", "tests/App.Tests/App.Tests.csproj": test}),
+                         [(".", "dotnet test tests/App.Tests/App.Tests.csproj")])
+        self.assertEqual(self.checks({"App.sln": "", "App/App.csproj": ""}), [], "no tests, no test command")
+
+    def test_ruby(self):
+        self.assertEqual(self.checks({"Gemfile": "gem 'rspec'\n", "spec/a_spec.rb": ""}), [(".", "bundle exec rspec")])
+        self.assertEqual(self.checks({"Gemfile": "", "Rakefile": "", "test/a_test.rb": ""}), [(".", "bundle exec rake test")])
+        self.assertEqual(self.checks({"Gemfile": "", "bin/rails": "", "Rakefile": "", "test/a_test.rb": ""}),
+                         [(".", "bin/rails test")])
+
+    def test_php_installs_its_packages_in_the_worktree(self):
+        own = self.found({"composer.json": '{"scripts": {"test": "pest"}}', "composer.lock": "{}"})
+        self.assertEqual([v["run"] for v in own["verify"]], ["composer test"])
+        self.assertEqual(own["worktree_setup"], ["composer install"])
+        self.assertEqual(self.checks({"composer.json": "{}", "phpunit.xml.dist": ""}), [(".", "vendor/bin/phpunit")])
+        self.assertEqual(self.checks({"composer.json": "{}"}), [])
+
+    def test_two_languages_in_one_folder_keep_both_suites(self):
+        profile = self.found({"composer.json": '{"scripts": {"test": "phpunit"}}', "package.json": '{"scripts": {"test": "vitest"}}',
+                              "package-lock.json": "{}"})
+        self.assertEqual([v["run"] for v in profile["verify"]], ["npm run test", "composer test"])
+        self.assertEqual(profile["worktree_setup"], ["npm ci", "composer install"])
+        self.assertEqual(self.checks({"pyproject.toml": "[tool.pytest]\n", "package.json": '{"scripts": {"test": "jest"}}'}),
+                         [(".", "npm run test"), (".", "pytest")])
+
+
 if __name__ == "__main__":
     unittest.main()
