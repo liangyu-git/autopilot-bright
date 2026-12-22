@@ -6,13 +6,12 @@ it once the person has seen the landing. Nothing here may stop a run: touch() ne
 """
 
 import contextlib
-import json
 import os
 import re
 import time
 from pathlib import Path
 
-from common import TEAM, common_dir, load_profile, member
+from common import TEAM, common_dir, load_profile, member, read_json, write_json
 from messages import plain
 
 KEEP_DAYS = 14
@@ -78,18 +77,9 @@ def locked(path):
         yield
 
 
-def read(path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
 def write(path, data):
     data["updated"] = now_ms()
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    write_json(path, data)
 
 
 def fresh(profile, language):
@@ -188,7 +178,7 @@ def change(edit, language=None, is_new=False):
     if not path or (profile.get("flight") or {}).get("enabled") is False:
         return
     with locked(path):
-        flight = None if is_new else read(path)
+        flight = None if is_new else read_json(path)
         if flight is None:
             prune()
             flight = fresh(profile, language)
@@ -225,7 +215,7 @@ def touch(state, stories, waiting, is_new=False):
 
     def begin():
         path = flight_file()
-        flight = read(path) if path else None
+        flight = read_json(path) if path else None
         view = (flight or {}).get("view") or {}
         # A list of bugs is one flight; anything else that starts is a new one.
         joins = (flight and view.get("phase") != "landed" and state["mode"] == "fix"
@@ -248,10 +238,10 @@ def adopt(session, slug):
     def move():
         path, old = flight_file(), session_file(session)
         with locked(folder() / "any"):
-            theirs = read(old) if old else None
+            theirs = read_json(old) if old else None
             if not path or not theirs or slug not in theirs["runs"]:
                 return
-            mine = read(path)
+            mine = read_json(path)
             is_flying = mine and (mine.get("view") or {}).get("phase") not in ("landed", "stopped")
             others = any(r["stage"] not in ENDED for s, r in theirs["runs"].items() if s != slug)
             if not is_flying and not others:
@@ -271,7 +261,7 @@ def leave(session, slug):
     def out():
         path = session_file(session)
         with locked(folder() / "any"):
-            flight = read(path) if path else None
+            flight = read_json(path) if path else None
             if flight and slug in flight["runs"]:
                 drop(path, flight, slug)
     quietly(out)

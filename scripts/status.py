@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import TEAM, current_branch, emit, git, load_profile, main_root, member, run_of_branch  # noqa: E402
+from common import TEAM, current_branch, emit, git, load_profile, main_root, member, read_json, run_of_branch  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
@@ -36,7 +36,7 @@ def worktrees(profile, root):
         runs = []
         run = run_of_branch(wt / profile.get("output_dir", ".autopilot") / "runs", branch)
         if run:
-            s = json.loads((run / "run.json").read_text(encoding="utf-8"))
+            s = read_json(run / "run.json") or {}
             runs.append({k: s.get(k) for k in ("slug", "mode", "stage", "pr", "updated_at")})
         out.append({"slug": wt.name, "branch": branch,
                     "dirty": bool(git("status", "--porcelain", cwd=wt, check=False)), "runs": runs})

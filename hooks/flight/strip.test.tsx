@@ -148,7 +148,9 @@ test('from the run to the landing, until the person who saw it writes', async ($
   let focus = 'blurred'
   let held: string | undefined = JSON.stringify(flight())
   let isFailing = false
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo/.git\n', stderr: '' } }) as never)
+  // From the top of a checkout git names the folder relative to it.
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '.git\n', stderr: '' } }) as never)
+  on('session.cwd', () => ({ value: '/repo' }) as never)
   on('session.id', () => ({ value: 'abc' }) as never)
   on('config.list', () => ({ value: [] }) as never)
   on('fs.read', (_, e) => {
