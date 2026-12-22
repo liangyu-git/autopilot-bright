@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import TEAM, common_dir, emit, load_profile, member, repo_root  # noqa: E402
 
 STATUSES = ("draft", "ready", "in-progress", "review", "done", "blocked", "skipped")
-STAGES = ("setup", "prd", "design", "plan", "api-gate", "build", "verify", "pr", "ci", "done",
+STAGES = ("setup", "prd", "design", "plan", "api-gate", "build", "review", "verify", "pr", "ci", "done",
           "triage", "fix", "change", "stopped")
 
 

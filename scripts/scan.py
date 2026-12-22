@@ -172,6 +172,19 @@ def ci_run_steps(root):
     return out[:10]
 
 
+def documented_checks(root, rules_text):
+    """The command the rules ask for before a change is sent ("Run `bash scripts/verify.sh`
+    before submitting a change"): the project's own entry point, ahead of anything guessed."""
+    found = []
+    pattern = (r"[Rr]un\s+`([^`]+)`\s+(?:before|prior to)\s+(?:you\s+)?"
+               r"(?:submit|open|send|push|commit|merg|a pull request|a PR|review)")
+    for cmd in re.findall(pattern, rules_text):
+        cmd = cmd.strip()
+        if cmd and cmd not in found and "<" not in cmd:
+            found.append(cmd)
+    return found
+
+
 def instruction_files(root):
     found = [rel for rel in INSTRUCTION_FILES if (root / rel).is_file()]
     # Nested agent instructions one or two levels down (monorepo packages).
@@ -449,6 +462,7 @@ def main():
     base = default_branch(root, repo_view, rules_text, [pr["baseRefName"] for pr in merged or []])
     cmds, containers = commands(root)
     ci_steps = ci_run_steps(root)
+    checks = documented_checks(root, rules_text)
     report = {
         "repo": {"root": str(root), "origin": url, "host": host, "slug": slug,
                  "user": user, "visibility": (repo_view or {}).get("visibility")},
@@ -462,6 +476,7 @@ def main():
         "commands": cmds,
         "containers": containers,
         "ci_steps": ci_steps,
+        "documented_checks": checks,
         "claude": claude_setup(root),
         "tools": tools(),
         "docs": [p for p in ("README.md", "docs", "CHANGELOG.md") if (root / p).exists()],

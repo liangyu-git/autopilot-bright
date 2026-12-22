@@ -62,7 +62,11 @@ def defaults(scan):
             verify.append({"name": "ci: " + step[:60], "cwd": cwd, "run": step})
             known.add(plain)
     hints = scan.get("rule_hints") or {}
-    if hints.get("never_on_host"):
+    documented = scan.get("documented_checks") or []
+    if documented:
+        # The rules name the check to run before sending a change: use exactly that.
+        verify = [{"name": "documented: " + c[:60], "cwd": ".", "run": c} for c in documented]
+    elif hints.get("never_on_host"):
         # The rules keep tools off the host (containers only): the project files' commands
         # would fail there, while CI's own entry points already know how to run things.
         from_ci = [e for e in verify if e["name"].startswith("ci: ")]

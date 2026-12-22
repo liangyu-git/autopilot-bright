@@ -17,6 +17,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import common  # noqa: E402
 import config  # noqa: E402
+import scan  # noqa: E402
 
 
 class Repo:
@@ -91,6 +92,29 @@ class IconTest(unittest.TestCase):
     def test_names_render_plain_on_request(self):
         self.assertEqual(common.member({"icons": "ascii"}, "captain"), "[Bright]")
         self.assertEqual(common.member({"team": {"dev": {"name": "Jo"}}}, "dev"), "\U0001F4BB Jo")
+
+
+class ScanPartsTest(unittest.TestCase):
+    def test_the_check_the_rules_ask_for_comes_first(self):
+        rules = ("2. Run `swift test` to check parsing.\n"
+                 "Run `bash scripts/verify.sh` before submitting a change.\n"
+                 "Run `python3 ci.py check <PR>` before merging.")
+        self.assertEqual(scan.documented_checks(None, rules), ["bash scripts/verify.sh"])
+        profile = config.defaults({"documented_checks": ["bash scripts/verify.sh"],
+                                   "commands": [{"folder": ".", "commands": {"test": "swift test"}}]})
+        self.assertEqual([v["run"] for v in profile["verify"]], ["bash scripts/verify.sh"])
+
+    def test_ci_steps_keep_their_folder_and_skip_scripts_with_control_flow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wf = Path(tmp) / ".github/workflows"
+            wf.mkdir(parents=True)
+            (wf / "ci.yml").write_text(
+                "on: [pull_request]\ndefaults:\n  run:\n    shell: bash\n    working-directory: app\n"
+                "jobs:\n  t:\n    steps:\n      - run: |\n          if true; then\n            x\n          fi\n"
+                "      - name: Tests\n        run: python3 -m pytest\n"
+                "      - run: make lint\n        working-directory: lib\n")
+            self.assertEqual(scan.ci_run_steps(Path(tmp)),
+                             [{"cwd": "app", "run": "python3 -m pytest"}, {"cwd": "lib", "run": "make lint"}])
 
 
 class ScanTest(unittest.TestCase):
