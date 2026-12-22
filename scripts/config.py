@@ -26,7 +26,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (TEAM, common_dir, emit, icon_ok, join_teams, load_profile, main_root, profile_paths,  # noqa: E402
-                    read_profile, save_profile)
+                    read_profile, save_profile, write_json)
+from rehearse import READ_ONLY, has_ours, split  # noqa: E402
 from scan import is_check  # noqa: E402
 
 STYLES = ("bracket-sections", "conventional", "ticket-prefix", "gitmoji", "plain")
@@ -316,7 +317,6 @@ def rule_end(part):
 def check_rules(run):
     """An allow rule for each command in a check, for Claude Code looks at them one by one. It reaches no
     further than the check, but for the arguments of what only checks."""
-    from rehearse import READ_ONLY, split
     out = []
     for ways in split(run) or []:
         end = None if READ_ONLY.match(ways[-1]) or program(ways[-1].split()[0]) == "find" else rule_end(ways[-1])
@@ -366,7 +366,7 @@ def permission_rules(p, plugin_scripts):
 
 SAVER = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
 # What releases up to 0.3.2 gave and is not wanted any more: they kept no record of it.
-EARLIER = {"allow": ["Bash(git rebase:*)", "Bash(git stash:*)", "Bash(git restore:*)"], "env": {SAVER: "50"}}
+EARLIER = ("Bash(git rebase:*)", "Bash(git stash:*)", "Bash(git restore:*)")
 
 
 def record_of(root):
@@ -374,8 +374,9 @@ def record_of(root):
     return common_dir(root) / "autopilot" / "permissions.json"
 
 
-def given(root, settings):
-    """What --apply added: by its record, or before there was one, where the settings hold a rule of ours."""
+def given(root, settings, wanted=()):
+    """What --apply added: by its record, or before there was one, where the settings hold a rule of ours.
+    `env` has the value it wrote and the one that was there before."""
     record = record_of(root)
     if record.is_file():
         try:
@@ -383,10 +384,16 @@ def given(root, settings):
         except ValueError:
             return {}
     allow = (settings.get("permissions") or {}).get("allow") or []
-    return dict(EARLIER) if any(re.search(r"/scripts/run \*\)$", rule) for rule in allow) else {}
+    # Releases before 0.2.5 wrote rules that never matched.
+    oldest = [rule for rule in allow if re.match(r"Bash\(python3 \S*/scripts/:\*\)$", rule)]
+    if not oldest and not has_ours(allow):
+        return {}
+    pushes = [rule[:-2] + ":*)" for rule in wanted if rule.startswith("Bash(git push ")]
+    return {"allow": [*EARLIER, *oldest, *pushes], "env": {SAVER: {"value": "50", "before": None}}}
 
 
 def apply_permissions(rules, root):
+    """Merge the rules into the local settings; the file, how many are new, and which old ones went."""
     path = root / ".claude" / "settings.local.json"
     data = {}
     if path.is_file():
@@ -396,34 +403,35 @@ def apply_permissions(rules, root):
             raise SystemExit("%s is not valid JSON (%s); nothing was changed. Fix the file (JSON "
                              "takes no comments or trailing commas), then run this again" % (path, e))
     perms = data["permissions"] = data.get("permissions") or {}
-    ours = given(root, data)
-    added = 0
-    # Rules of releases before 0.2.5, which never matched.
-    perms["allow"] = [r for r in perms.get("allow") or []
-                      if not re.match(r"Bash\((python3 \S*/scripts/|git push -q .*HEAD:\S+):\*\)$", r)]
+    ours = given(root, data, rules["allow"])
+    added, gone = 0, []
     for key in ("additionalDirectories", "allow", "ask"):
         # What this added earlier and no longer wants goes; what was there before stays.
         mine = [rule for rule in ours.get(key) or [] if rule in rules[key]]
-        current = perms[key] = [rule for rule in perms.get(key) or [] if rule in rules[key] or rule not in (ours.get(key) or [])]
+        old = [rule for rule in perms.get(key) or [] if rule not in rules[key] and rule in (ours.get(key) or [])]
+        current = perms[key] = [rule for rule in perms.get(key) or [] if rule not in old]
+        gone += old
         for rule in rules[key]:
             if rule not in current:
                 current.append(rule)
                 mine += [rule] if rule not in mine else []
                 added += 1
         ours[key] = mine
+    wrote = ours.setdefault("env", {})
     for key, value in rules.get("env", {}).items():
-        if (data.setdefault("env", {})).get(key) != value:
+        now, last = data.setdefault("env", {}).get(key), wrote.get(key) or {}
+        if now != value:
+            wrote[key] = {"value": value, "before": last["before"] if last and now == last["value"] else now}
             data["env"][key] = value
             added += 1
-    ours["env"] = rules.get("env", {})
+        elif last and last["value"] != value:
+            del wrote[key]  # the user set the same since
     # Claude Code drops a working folder that does not exist when a session starts.
     for folder in rules["additionalDirectories"]:
         Path(folder).mkdir(parents=True, exist_ok=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    record = record_of(root)
-    record.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text(json.dumps(ours, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json(record_of(root), ours)
     # Personal permissions never go into the repository. A file that is tracked is never "ignored".
     ignored = subprocess.run(["git", "check-ignore", "-q", "--no-index", str(path)], cwd=root).returncode == 0
     if not ignored:
@@ -431,11 +439,11 @@ def apply_permissions(rules, root):
         exclude.parent.mkdir(parents=True, exist_ok=True)
         with open(exclude, "a", encoding="utf-8") as f:
             f.write("\n/.claude/settings.local.json\n")
-    return path, added
+    return path, added, gone
 
 
 def drop_saver(profile, root):
-    """Turned off: take our value out of the local settings; one the user set stays."""
+    """Turned off: put back what the local settings held before our value; one the user set since stays."""
     path = root / ".claude" / "settings.local.json"
     if (profile.get("token_saver") or {}).get("compact_at_percent", 0) or not path.is_file():
         return
@@ -443,10 +451,15 @@ def drop_saver(profile, root):
         data = json.loads(path.read_text(encoding="utf-8").strip() or "{}")
     except ValueError:
         return  # permissions --apply says what is wrong with it
-    ours = given(root, data).get("env") or {}
-    if SAVER in ours and (data.get("env") or {}).get(SAVER) == ours[SAVER]:
-        del data["env"][SAVER]
+    ours = given(root, data)
+    wrote = (ours.get("env") or {}).pop(SAVER, None)
+    if wrote and (data.get("env") or {}).get(SAVER) == wrote["value"]:
+        data["env"][SAVER] = wrote["before"]
+        if wrote["before"] is None:
+            del data["env"][SAVER]
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if record_of(root).is_file():
+        write_json(record_of(root), ours)
 
 
 def exclude_runs(profile, root):
@@ -597,8 +610,10 @@ def main():
         rules = permission_rules(profile, str(Path(__file__).resolve().parent))
         if args.apply:
             drop_saver(profile, main_root())
-            path, added = apply_permissions(rules, main_root())
+            path, added, gone = apply_permissions(rules, main_root())
             print("added %d rule(s) to %s" % (added, path))
+            if gone:
+                print("took back what autopilot added earlier and needs no longer: " + ", ".join(gone))
         else:
             emit(rules)
     elif args.cmd == "validate":

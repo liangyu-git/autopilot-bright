@@ -131,6 +131,43 @@ class ApplyTest(unittest.TestCase):
         self.write(data)
         self.assertIn(earlier[1], self.apply()[0]["permissions"]["allow"], "written by a person since then")
 
+    def test_a_rule_for_a_push_that_a_person_wrote_stays(self):
+        theirs = "Bash(git push -q origin HEAD:release:*)"
+        ours = "Bash(git push -q origin HEAD:dev/ana/autopilot-:*)"  # before 0.2.5, and it never matched
+        self.write({"permissions": {"allow": [theirs, ours, "Bash(python3 /p/scripts/:*)"]}})
+        data, out = self.apply()
+        self.assertIn(theirs, data["permissions"]["allow"])
+        self.assertNotIn(ours, data["permissions"]["allow"])
+        self.assertIn(ours, out, "what goes is named")
+        data["permissions"]["allow"].append(ours)
+        self.write(data)
+        data, out = self.apply()
+        self.assertLess({theirs, ours}, set(data["permissions"]["allow"]))
+        self.assertNotIn("took back", out)
+
+    def saver(self):
+        return json.loads(self.file.read_text()).get("env", {}).get("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE")
+
+    def test_the_value_the_user_had_comes_back_when_the_token_saver_goes(self):
+        for before in ("70", "50", None):
+            self.write({"env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": before} if before else {}})
+            self.change("token_saver.compact_at_percent=50")
+            self.apply()
+            self.apply()
+            self.assertEqual(self.saver(), "50")
+            self.change("token_saver.compact_at_percent=60")
+            self.apply()
+            self.change("token_saver.compact_at_percent=0")
+            self.assertEqual(self.saver(), before)
+            self.apply()
+            self.assertEqual(self.saver(), before)
+
+    def test_a_value_set_after_ours_is_the_users(self):
+        self.apply()
+        self.file.write_text(self.file.read_text().replace('"50"', '"80"'))
+        self.change("token_saver.compact_at_percent=0")
+        self.assertEqual(self.saver(), "80")
+
     def test_the_same_rules_stay_where_autopilot_never_added_any(self):
         self.write({"permissions": {"allow": ["Bash(git stash:*)"]}, "env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "50"}})
         self.change("token_saver.compact_at_percent=0")

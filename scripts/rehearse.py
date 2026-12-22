@@ -196,14 +196,18 @@ READ_ONLY = re.compile(r"(ls|cat|echo|pwd|head|tail|grep|find(?!.*\s-(delete|rm|
                        r"(\s|$)", re.S)
 
 
+def has_ours(allow):
+    """Whether allow rules hold the one for the plugin's own scripts, which --apply always adds."""
+    return any(re.search(r"/scripts/run \*\)$", rule) for rule in allow)
+
+
 def rule_stop(rules, command):
     """The permission rule that stops a command, as a stop, or None."""
     for kind in ("deny", "ask"):
         for rule in rules[kind]:
             if rule_covers(rule, command):
                 return {"hook": rule, "decision": kind, "reason": "a permission rule in the settings"}
-    is_ours = any(re.search(r"/scripts/run \*\)$", rule) for rule in rules["allow"])
-    if not is_ours or rules["mode"] in ("auto", "bypassPermissions"):
+    if not has_ours(rules["allow"]) or rules["mode"] in ("auto", "bypassPermissions"):
         return None
     patterns = [bash_pattern(rule) for rule in rules["allow"]]
     ways = split(command)
