@@ -182,6 +182,12 @@ def profile_checks(root, profile):
     result(out, "worktrees", "ok" if os.access(parent, os.W_OK) else "fail",
            str(wt) if os.access(parent, os.W_OK) else "the task folder %s cannot be written" % wt,
            "/autopilot:init to choose another folder")
+    ci = profile.get("ci") or {}
+    if not profile.get("verify") and not ci.get("command"):
+        result(out, "verify", "warn", "no check is set, so %s" % (
+            "only the CI of the pull request tests what a run builds" if ci.get("wait_for_checks")
+            else "nothing proves that what a run builds works"),
+               "/autopilot:init to name the command that tests this project")
     for group in profile.get("verify") or []:
         words = [w for w in (group.get("run") or "").split() if not re.match(r"^\w+=", w)]
         tool = words[0] if words else ""

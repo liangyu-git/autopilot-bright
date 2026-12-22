@@ -65,6 +65,9 @@ commands · docs to keep current · run records (in the pull request, or only on
 public repository, because PRDs and decisions would be readable by everyone) · team · keep-going (the run continues until done, like `/goal`)
 · token saver (compact at 50% of the auto-compact window).
 
+No verification command found: say it in plain words above the table ("I found no way to test this
+project, so nothing would prove that a change works").
+
 ## 3. Ask: one screen in the common case
 
 One `AskUserQuestion` call with these four questions (recommended option first, marked
@@ -90,6 +93,10 @@ One `AskUserQuestion` call with these four questions (recommended option first, 
      sets the token saver (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) unless it was turned off;
    - I run Claude in auto mode or accept the prompts myself;
    - skip.
+
+Then, when no verification command was found, always one more question: "How is this project tested?"
+Options: a command its README or CI hints at / go on without one, and the first flight adds a first
+test (Recommended when there is no hint). "Other" takes the command.
 
 Then, only as chosen:
 - **Review each group** / **the `?` items**: one `AskUserQuestion` per group (commits, merge and
