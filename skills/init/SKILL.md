@@ -53,6 +53,11 @@ over SSH), files that must never be committed, a CI command. Fold what they say 
 (for example a `verify` entry `{"name": "api tests", "cwd": ".", "run": "docker compose run --rm api pytest"}`
 or `ci.command`), and note each one as "from <file>".
 
+Check one of them by eye every time: **are tools kept off this machine** (they run only in a container
+or on a server)? The scan's `rule_hints.never_on_host` is true only for the plainest wording. Missed:
+take the commands that would run here out of `verify` and `worktree_setup`, and use the ones the rules
+name. Heard where there is no such rule: put them back.
+
 ## 2. Show what was found
 
 One compact table, one row per item: what autopilot will do, where it came from, and a mark

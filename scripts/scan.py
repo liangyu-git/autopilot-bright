@@ -191,39 +191,43 @@ def documented_checks(root, rules_text):
     return found
 
 
+# A rule is heard only when it says plainly that tools do not run on the machine itself. The word
+# "container" says nothing: it is also a component, an element, a database. What is worded in another
+# way is init's to find, which reads the rules files.
 TOOLS = (r"(?:node(?:\.?js)?|npm|pnpm|yarn|bun|python3?|pip|uv|pytest|ruby|php|java|go|cargo|tools?|toolchains?|"
-         r"tests?|commands?|linters?|lint|builds?|packages|dependencies|anything|everything)")
-CONTAINER = r"(?:docker|(?:(?:the|a|an|its|our|your)\s+)?(?:[`\w-]+\s+)?containers?)(?!\s+(?:component|element|quer|div|class|widget|view|regist))"
-HOST = r"(?:the|your|this)\s+(?:host|(?:local\s+|own\s+)?(?:machine|computer|laptop|mac))"
+         r"tests?|commands?|linters?|packages|dependencies|anything)")
+CONTAINER = r"(?:docker|(?:(?:the|a|its|our)\s+)?(?:[`\w-]+\s+)?containers?)(?!\s+(?:component|element|quer|div|class))\b"
+HOST = r"(?:(?:the|this)\s+host|(?:the|your|this)\s+(?:local\s+|own\s+)?(?:machine|computer|laptop|mac))\b"
+UNLESS = r"^(?!.*\b(?:if|when|until|unless|before|without|can|may|optional\w*|ci|or\s+(?:locally|on))\b)"
+TOOLS_ZH = r"(?:node|npm|pnpm|yarn|python|pip|測試|测试|指令|命令|工具|套件|依賴|依赖)"
+HOST_ZH = r"(?:本機|本机|本地|宿主機|宿主机|主機|主机|host)\s*上?\s*(?:直接)?\s*"
+RUN_ZH = r"(?:安裝|安装|執行|执行|運行|运行|使用|跑|裝|装)"
 OFF_HOST = [re.compile(p, re.I) for p in (
-    # "Never run tests on the host", "Do not install Node locally"
-    r"\b(?:never|don['\u2019]?t|do not|must not|cannot|avoid)\b(?!.*\bwithout\b).*\b(?:run|runn?ing|install\w*|us(?:e|ing)|execut\w+)\b"
-    r".*\b%s\b.*\b(?:locally\b|on\s+%s\b)" % (TOOLS, HOST),
-    # "There is no node on the host", "The host has no pnpm"
-    r"\bno\s+%s\b.*\bon\s+%s\b" % (TOOLS, HOST),
-    r"\bhost\s+(?:has|have)\s+no\s+%s\b" % TOOLS,
-    # "All commands must be run inside the container", "Tests only run in Docker"
-    r"^(?!.*\b(?:can|may|optional\w*|or|if)\b)(?=.*\b(?:only|always|must|all|every)\b)(?=.*\b%s\b)"
-    r".*\b(?:run|runs|executed?|installed?)\b.*\b(?:in|inside|within)\s+%s" % (TOOLS, CONTAINER),
-    r"^(?!.*\b(?:can|may|optional\w*|or|if)\b)(?:run|execute|install)\b.*\b%s\b.*\b(?:in|inside|within)\s+%s" % (TOOLS, CONTAINER),
-    # The same in Chinese.
-    r"^(?!.*部署)(?=.*(?:不要|不可|不能|不得|禁止|嚴禁|严禁|勿|別|别))"
-    r".*(?:本機|本机|本地|主機|主机|host).*(?:安裝|安装|執行|执行|運行|运行|跑|裝|装|使用).*"
-    r"(?:node|npm|pnpm|yarn|python|pip|測試|测试|指令|命令|工具|套件|依賴|依赖)",
-    r"(?:本機|本机|本地|主機|主机|host).{0,6}(?:沒有|没有|不裝|不装)\s*(?:安裝|安装)?\s*(?:node|npm|pnpm|yarn|python|pip)(?![\w-])",
-    r"(?:只能|只在|一律|必須|必须|所有|全部|都要).*(?:容器|container|docker)\s*(?:內|内|裡|裏|里|中).*(?:執行|执行|運行|运行|跑|安裝|安装)",
+    # "Never run npm outside the container", "Do not install Node locally"
+    UNLESS + r"(?:never|do not|don['\u2019]?t)\s+(?:run|install|use|execute)\b.*\b%s\b.*\b(?:locally|on\s+%s|outside\s+(?:of\s+)?%s)"
+    % (TOOLS, HOST, CONTAINER),
+    # "There is no node on the host", "Node is not installed on the host", "The host has no pnpm"
+    UNLESS + r"there\s+(?:is|are)\s+no\s+%s\b.*\bon\s+%s" % (TOOLS, HOST),
+    UNLESS + r"%s\s+(?:is|are)\s+not\s+(?:installed|available)\s+on\s+(?:the|this)\s+host\b" % TOOLS,
+    UNLESS + r"(?:the|this)\s+host\s+has\s+no\s+%s\b" % TOOLS,
+    # "All commands must be run inside the container", "Tests only run in Docker", "Always run ... in ..."
+    UNLESS + r"(?:(?:all|every|the)\s+)?(?:\w+\s+)?%s\s+(?:must\s+(?:only\s+|always\s+)?(?:be\s+)?|only\s+|always\s+)(?:run|executed|installed)"
+    r"\s+(?:only\s+)?(?:in|inside|within)\s+%s" % (TOOLS, CONTAINER),
+    UNLESS + r"(?:always|only)\s+(?:run|execute|install)\b.*\b%s\b.*\b(?:in|inside|within)\s+%s" % (TOOLS, CONTAINER),
+    # The same in Chinese, within one clause.
+    r"^(?!.*(?:如果|若|假如|時|时))[^，,]*%s(?:沒有|没有)\s*(?:安裝|安装)?\s*(?:node|npm|pnpm|yarn|python|pip)(?![\w-])" % HOST_ZH,
+    r"(?:^|[，,])(?=[^，,]*%s)(?![^，,]*(?:部署|前))[^，,]*(?:不要|不可以?|不能|不得|禁止|嚴禁|严禁|勿)\s*在\s*%s%s" % (TOOLS_ZH, HOST_ZH, RUN_ZH),
+    r"%s[^，,]{0,6}(?:只能|一律|必須|必须|都要)\s*在\s*(?:容器|container|docker)\s*(?:內|内|裡|裏|里|中)\s*%s" % (TOOLS_ZH, RUN_ZH),
 )]
 
 
 def keeps_tools_off_host(rules_text):
-    """Whether a rule forbids running tools on the machine itself: they live in a container. The
-    word "container" says nothing by itself; it is also a component, an element and a query."""
-    blocks = re.split(r"\n\s*\n|\n(?=\s*(?:[-*+#|>]|\d+[.)])\s?)", rules_text)
-    for sentence in re.split(r"(?<=[.!?;])\s+|[。！？；]", "\n\n".join(blocks)):
-        for line in sentence.split("\n\n"):
-            line = re.sub(r"^[\s\-*+#|>\d.)]+", "", " ".join(line.split()))
-            if any(rule.search(line) for rule in OFF_HOST):
-                return True
+    """Whether a rule forbids running tools on the machine itself: they live in a container."""
+    text = re.sub(r"\n(?=\s*(?:[-*+#|>]|\d+[.)])\s?)", "\n\n", rules_text)  # a list item is a paragraph
+    for sentence in re.split(r"\n\s*\n|(?<=[.!?;])\s+|[。！？；]", text):
+        sentence = re.sub(r"^[\s\-*+#|>\d.)]+", "", " ".join(sentence.split()))
+        if any(rule.search(sentence) for rule in OFF_HOST):
+            return True
     return False
 
 

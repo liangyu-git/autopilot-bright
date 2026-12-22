@@ -14,7 +14,7 @@ KEEPS_OFF_HOST = (
     "Do not run npm or pnpm on your machine; use the dev container.",
     "There is no node on the host: everything goes through docker compose.",
     "All commands must be run inside the api container.",
-    "Run every command inside the container.",
+    "Always run every command inside the container.",
     "- Tests only run in Docker (`docker compose run --rm api pytest`).",
     "Don't run pytest\nlocally, the database is missing.",
     "The host has no pnpm.",
@@ -23,6 +23,11 @@ KEEPS_OFF_HOST = (
     "所有指令都必須在容器內執行。",
     "测试只能在容器里运行。",
     "禁止在宿主机上运行 npm。",
+    "Never run npm outside the container.",
+    "Node is not installed on the host.",
+    "測試不可在本機執行。",
+    "npm 指令禁止在本機執行",
+    "這台 host 上沒有 node、pnpm、npm。任何 node 的套件指令都要在容器裡跑：",
 )
 LEAVES_HOST_ALONE = (
     "Wrap every page in the `Container` component.",
@@ -41,6 +46,20 @@ LEAVES_HOST_ALONE = (
     "推送前先在本機跑測試。",
     "不要在本機執行部署指令。",
     "不要把金鑰存在本機。",
+    "Don't forget to run the tests locally before pushing.",
+    "Do not open a PR until you have run the tests locally.",
+    "Do not run the deploy job before the tests pass locally.",
+    "If you cannot run the tests locally, say so in the PR.",
+    "If Node is not installed on the host, install it with nvm.",
+    "Postgres must run in Docker before you start the tests.",
+    "All tests run in a container on CI.",
+    "別忘了在本機跑測試。",
+    "在本機跑完測試前不要推送。",
+    "不要在本機跑完測試前就推送。",
+    "特別注意：先在本機執行測試。",
+    "所有服務都在容器中執行。",
+    "資料庫必須在容器中執行。",
+    "如果本機沒有 node，先安裝。",
 )
 
 
