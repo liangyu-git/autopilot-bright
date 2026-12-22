@@ -146,6 +146,8 @@ Starte Claude Code neu und gib in jedem Projekt `/autopilot:update` ein. Zum Ent
 claude plugin uninstall autopilot@autopilot-bright
 ```
 
+Was `init` in jedem Projekt in `.claude/settings.local.json` eingetragen hat (Berechtigungsregeln und `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`), bleibt dort stehen; lösch diese Zeilen, wenn du sie nicht mehr brauchst.
+
 ## Mehr
 
 - [So funktioniert es](reference.md) (Englisch): das Team, wo was liegt, alle Einstellungen, und wie es unbeaufsichtigt arbeitet und Tokens spart.

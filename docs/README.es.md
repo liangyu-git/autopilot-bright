@@ -146,6 +146,8 @@ Reinicia Claude Code y escribe `/autopilot:update` en cada proyecto. Para desins
 claude plugin uninstall autopilot@autopilot-bright
 ```
 
+Lo que `init` añadió a `.claude/settings.local.json` en cada proyecto (reglas de permisos y `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`) se queda ahí; si ya no lo quieres, borra esas líneas.
+
 ## Más
 
 - [Cómo funciona](reference.md) (en inglés): el equipo, dónde se guarda cada cosa, todos los ajustes y cómo trabaja sin supervisión y gasta menos tokens.

@@ -198,7 +198,9 @@ def problems(p):
 def permission_rules(p, plugin_scripts):
     """The narrowest rules that let a run go without a click: the task worktrees as a working
     folder, reads, commits, pushes to the task branches only, the pull request commands, the
-    plugin's own scripts and the profile's verify commands. Nothing that merges or deletes."""
+    plugin's own scripts and the profile's verify commands. Nothing that merges or throws work away:
+    no stash (every worktree of the clone shares one), no restore, and no `gh api`, whose pattern would
+    also match a call that writes."""
     user = p.get("user") or "me"
     prefixes = []
     for key in ("branch_template", "fix_branch_template"):
@@ -208,7 +210,7 @@ def permission_rules(p, plugin_scripts):
             prefixes.append(prefix)
     allow = ["Bash(git %s:*)" % c for c in (
         "status", "diff", "log", "show", "fetch", "rev-parse", "branch --show-current",
-        "worktree list", "add", "commit", "rebase", "restore", "stash", "ls-remote", "check-ref-format")]
+        "worktree list", "add", "commit", "rebase", "ls-remote", "check-ref-format")]
     for prefix in prefixes:
         for form in ("git push -q -u origin HEAD:", "git push -q origin HEAD:",
                      "git push -q --force-with-lease origin HEAD:"):
@@ -230,7 +232,7 @@ def permission_rules(p, plugin_scripts):
     env = {}
     pct = (p.get("token_saver") or {}).get("compact_at_percent", 0)
     if pct:
-        env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = str(pct)
+        env[SAVER] = str(pct)
     # A push that also names the base branch asks, whatever the rules above allow.
     ask = ["Bash(git push *:%s*)" % (p.get("base_branch") or "main")]
     return {"additionalDirectories": [folder], "allow": allow, "ask": ask, "env": env}
@@ -247,9 +249,9 @@ def apply_permissions(rules, root):
                              "takes no comments or trailing commas), then run this again" % (path, e))
     perms = data.setdefault("permissions", {})
     added = 0
-    # Rules of releases before 0.2.5, which never matched.
+    # Rules of releases before 0.2.5, which never matched, and two of 0.3.2 that could drop work.
     perms["allow"] = [r for r in perms.get("allow", [])
-                      if not re.match(r"Bash\((python3 \S*/scripts/|git push -q .*HEAD:\S+):\*\)$", r)]
+                      if not re.match(r"Bash\((python3 \S*/scripts/|git push -q .*HEAD:\S+|git (stash|restore)):\*\)$", r)]
     for key in ("additionalDirectories", "allow", "ask"):
         current = perms.setdefault(key, [])
         for rule in rules[key]:
@@ -260,6 +262,9 @@ def apply_permissions(rules, root):
         if (data.setdefault("env", {})).get(key) != value:
             data["env"][key] = value
             added += 1
+        note = saver_note(root)
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(value + "\n", encoding="utf-8")
     # Claude Code drops a working folder that does not exist when a session starts.
     for folder in rules["additionalDirectories"]:
         Path(folder).mkdir(parents=True, exist_ok=True)
@@ -273,6 +278,33 @@ def apply_permissions(rules, root):
         with open(exclude, "a", encoding="utf-8") as f:
             f.write("\n/.claude/settings.local.json\n")
     return path, added
+
+
+SAVER = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
+
+
+def saver_note(root):
+    """The value autopilot gave the token saver's variable, so that it takes back its own and no other."""
+    return common_dir(root) / "autopilot" / "token-saver"
+
+
+def drop_saver(profile, root):
+    """Turned off: take our value out of the local settings; one the user set stays."""
+    path = root / ".claude" / "settings.local.json"
+    if (profile.get("token_saver") or {}).get("compact_at_percent", 0) or not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8").strip() or "{}")
+    except ValueError:
+        return  # permissions --apply says what is wrong with it
+    note = saver_note(root)
+    # Releases up to 0.3.2 kept no note, and 50 was what they set unless told otherwise.
+    ours = note.read_text(encoding="utf-8").strip() if note.is_file() else "50"
+    if (data.get("env") or {}).get(SAVER) == ours:
+        del data["env"][SAVER]
+        path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if note.is_file():
+        note.unlink()
 
 
 def exclude_runs(profile, root):
@@ -351,6 +383,7 @@ def main():
             raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
         path = save_profile(profile, args.scope)
         exclude_runs(load_profile(), main_root())
+        drop_saver(load_profile(), main_root())
         print("saved %s profile: %s" % (args.scope, path))
         if args.scope == "shared":
             print("commit it so the team gets it: git add %s" % path.relative_to(main_root()))

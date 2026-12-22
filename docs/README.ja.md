@@ -146,6 +146,8 @@ Claude Code を起動し直し、プロジェクトごとに `/autopilot:update`
 claude plugin uninstall autopilot@autopilot-bright
 ```
 
+`init` が各プロジェクトの `.claude/settings.local.json` に追加した設定（許可ルールと `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`）は残ります。不要であれば、その行を削除してください。
+
 ## さらに詳しく
 
 - [仕組み](reference.md)（英語）：チーム、ファイルの保存場所、すべての設定、無人で作業を続ける仕組みとトークンの節約方法。
