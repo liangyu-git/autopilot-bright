@@ -8,6 +8,10 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts`.
 
+Speak the language the user writes in. A command alone does not tell: then the one
+`sh {scripts}/run config.py get language` prints. When it is null nobody was asked yet: ask first of all, as init's
+step 0 does, and save the answer in step 4 with `--set 'language="<code>"'`; it stays on this machine.
+
 1. Tell the user how the plugin itself updates: in a terminal, these two lines (the first fetches the
    list of versions, without it the second may find nothing new), then start Claude Code again and
    give `/autopilot:update` there. Skip this when they already did it.

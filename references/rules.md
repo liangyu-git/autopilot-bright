@@ -20,6 +20,8 @@ user's language, ready to paste. Never work around it.
   `sh {scripts}/run <name>.py` with the path written out.
 - **The profile** is what `sh {scripts}/run config.py show` prints. Read it once at the start. Its `notes` are what the
   user wants every run to know (which account to use, what to leave alone): act on them.
+- **The user's language**: the one their request is written in. A request without words (`#12 #15`, a link) does not
+  tell: then the profile's `language`, and when that is null, the one of this conversation.
 - **When a plugin script does not run** (refused, uv missing, an error it does not explain), stop
   and report it. Never do its work by hand: that would land in the user's own checkout.
 - **`tell_the_user`** in what `task.py start` prints: what changed since init, or will be missing later. The

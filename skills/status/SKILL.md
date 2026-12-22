@@ -11,6 +11,7 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 1. Run `sh {scripts}/run status.py`.
 2. For a run the user asks about, run `cd <its worktree>`, then `sh {scripts}/run tickets.py show`
    and summarise its stage, stories by status, decisions waiting for review, and the PR.
-3. Answer in the user's language, briefly. When there is no profile, say to run
+3. Answer briefly, in the language the user writes in; a command alone does not tell, so then in the one
+   `sh {scripts}/run config.py get language` prints. When there is no profile, say to run
    `/autopilot:init`. When a task worktree has uncommitted changes and no run is active,
    say so: it may be a run that stopped.

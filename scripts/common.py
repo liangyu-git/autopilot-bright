@@ -179,6 +179,7 @@ def load_profile(start=None, required=True):
         if data is not None:
             if scope == "shared":
                 earlier = data.pop("user", None)
+                data.pop("language", None)
             if merged.get("team") and data.get("team"):
                 data["team"] = join_teams(merged["team"], data["team"])
             merged.update(data)
@@ -194,6 +195,7 @@ def load_profile(start=None, required=True):
         return None
     if not merged.get("user"):
         merged["user"] = user_name(start, merged, earlier)
+    merged.setdefault("language", None)
     merged["_scopes"] = found
     return merged
 

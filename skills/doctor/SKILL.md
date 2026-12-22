@@ -16,4 +16,5 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
    step needs a person by the repository's design").
 3. Offer to make the fixes that change only autopilot's own files (the profile, the local
    permission rules). Never change the repository's hooks or shared settings.
-4. Report in the user's language: what is fine, what is not, and the fix for each.
+4. Report in the language the user writes in (a command alone does not tell: then the one
+   `sh {scripts}/run config.py get language` prints): what is fine, what is not, and the fix for each.
