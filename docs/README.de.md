@@ -112,6 +112,7 @@ Eine Zeile über deiner eigenen Statuszeile, nur solange gearbeitet wird:
 | `✕` (skipped) | Dieser Teil braucht etwas von dir. Der Rest ging weiter, und der Bericht sagt, was fehlt. |
 | `🔔` | Entscheidungen des Teams, die du vielleicht bestätigen willst. Die Arbeit wartet nicht darauf. |
 | paused | Du hast es unterbrochen, oder ein Fehler ist aufgetreten. Gib `weiter` ein. |
+| stopped, needs you | Ohne dich geht es nicht weiter. Der Grund steht dahinter, und der Bericht nennt die Zeile zum Eintippen. |
 
 Das Flugzeug spricht Englisch und Chinesisch; Berichte und Meldungen kommen in der Sprache, in der du schreibst. Ausschalten: `/autopilot:init Flugzeug ausschalten`.
 

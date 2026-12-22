@@ -112,6 +112,7 @@ Une ligne au-dessus de votre propre barre d’état, uniquement pendant un trava
 | `✕` (skipped) | Cette partie a besoin de vous. Le reste a continué, et le rapport dit quoi fournir. |
 | `🔔` | Des décisions de l’équipe que vous voudrez peut-être confirmer. Elles ne bloquent rien. |
 | paused | Vous l’avez interrompu, ou une erreur s’est produite. Tapez `continue`. |
+| stopped, needs you | Impossible de continuer sans vous. La raison est indiquée à côté, et le rapport donne la ligne à taper. |
 
 L’avion parle anglais et chinois ; les rapports et les messages arrivent dans la langue où vous écrivez. Pour le masquer : `/autopilot:init masquer l’avion`.
 
