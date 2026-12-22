@@ -141,6 +141,25 @@ def save_profile(profile, scope, start=None):
     return path
 
 
+def current_branch(cwd=None):
+    return git("symbolic-ref", "--short", "-q", "HEAD", cwd=cwd, check=False)
+
+
+def run_of_branch(runs, branch):
+    """The run of a task: of the runs in `runs`, the one made on this branch. A checkout also holds every
+    run merged before it. After a change of mind a branch may have two: the open one, else the last."""
+    found = []
+    for f in runs.glob("*/run.json"):
+        try:
+            state = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if branch and state.get("branch") == branch:
+            found.append((state.get("stage") not in ("done", "stopped"), state.get("updated_at") or "",
+                          f.stat().st_mtime_ns, str(f.parent)))
+    return Path(max(found)[3]) if found else None
+
+
 def member(profile, role):
     """`icon Name` for a role, or `[Name]` when the profile asks for plain text."""
     entry = dict(TEAM.get(role) or {"name": role, "icon": "\U0001F539"})

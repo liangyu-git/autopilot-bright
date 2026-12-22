@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import TEAM, emit, git, load_profile, main_root, member  # noqa: E402
+from common import TEAM, emit, git, load_profile, main_root, member, run_of_branch  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,16 +30,15 @@ def worktrees(profile, root):
     for block in git("worktree", "list", "--porcelain", cwd=root).split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
         wt = Path(fields.get("worktree", ""))
-        if base not in wt.parents:
+        if base.resolve() not in wt.parents:
             continue
+        branch = fields.get("branch", "").replace("refs/heads/", "")
         runs = []
-        for f in sorted((wt / profile.get("output_dir", ".autopilot") / "runs").glob("*/run.json")):
-            try:
-                s = json.loads(f.read_text(encoding="utf-8"))
-            except ValueError:
-                continue
+        run = run_of_branch(wt / profile.get("output_dir", ".autopilot") / "runs", branch)
+        if run:
+            s = json.loads((run / "run.json").read_text(encoding="utf-8"))
             runs.append({k: s.get(k) for k in ("slug", "mode", "stage", "pr", "updated_at")})
-        out.append({"slug": wt.name, "branch": fields.get("branch", "").replace("refs/heads/", ""),
+        out.append({"slug": wt.name, "branch": branch,
                     "dirty": bool(git("status", "--porcelain", cwd=wt, check=False)), "runs": runs})
     return out
 
