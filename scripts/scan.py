@@ -190,6 +190,42 @@ def documented_checks(root, rules_text):
     return found
 
 
+TOOLS = (r"(?:node(?:\.?js)?|npm|pnpm|yarn|bun|python3?|pip|uv|pytest|ruby|php|java|go|cargo|tools?|toolchains?|"
+         r"tests?|commands?|linters?|lint|builds?|packages|dependencies|anything|everything)")
+CONTAINER = r"(?:docker|(?:(?:the|a|an|its|our|your)\s+)?(?:[`\w-]+\s+)?containers?)(?!\s+(?:component|element|quer|div|class|widget|view|regist))"
+HOST = r"(?:the|your|this)\s+(?:host|(?:local\s+|own\s+)?(?:machine|computer|laptop|mac))"
+OFF_HOST = [re.compile(p, re.I) for p in (
+    # "Never run tests on the host", "Do not install Node locally"
+    r"\b(?:never|don['\u2019]?t|do not|must not|cannot|avoid)\b(?!.*\bwithout\b).*\b(?:run|runn?ing|install\w*|us(?:e|ing)|execut\w+)\b"
+    r".*\b%s\b.*\b(?:locally\b|on\s+%s\b)" % (TOOLS, HOST),
+    # "There is no node on the host", "The host has no pnpm"
+    r"\bno\s+%s\b.*\bon\s+%s\b" % (TOOLS, HOST),
+    r"\bhost\s+(?:has|have)\s+no\s+%s\b" % TOOLS,
+    # "All commands must be run inside the container", "Tests only run in Docker"
+    r"^(?!.*\b(?:can|may|optional\w*|or|if)\b)(?=.*\b(?:only|always|must|all|every)\b)(?=.*\b%s\b)"
+    r".*\b(?:run|runs|executed?|installed?)\b.*\b(?:in|inside|within)\s+%s" % (TOOLS, CONTAINER),
+    r"^(?!.*\b(?:can|may|optional\w*|or|if)\b)(?:run|execute|install)\b.*\b%s\b.*\b(?:in|inside|within)\s+%s" % (TOOLS, CONTAINER),
+    # The same in Chinese.
+    r"^(?!.*部署)(?=.*(?:不要|不可|不能|不得|禁止|嚴禁|严禁|勿|別|别))"
+    r".*(?:本機|本机|本地|主機|主机|host).*(?:安裝|安装|執行|执行|運行|运行|跑|裝|装|使用).*"
+    r"(?:node|npm|pnpm|yarn|python|pip|測試|测试|指令|命令|工具|套件|依賴|依赖)",
+    r"(?:本機|本机|本地|主機|主机|host).{0,6}(?:沒有|没有|不裝|不装)\s*(?:安裝|安装)?\s*(?:node|npm|pnpm|yarn|python|pip)(?![\w-])",
+    r"(?:只能|只在|一律|必須|必须|所有|全部|都要).*(?:容器|container|docker)\s*(?:內|内|裡|裏|里|中).*(?:執行|执行|運行|运行|跑|安裝|安装)",
+)]
+
+
+def keeps_tools_off_host(rules_text):
+    """Whether a rule forbids running tools on the machine itself: they live in a container. The
+    word "container" says nothing by itself; it is also a component, an element and a query."""
+    blocks = re.split(r"\n\s*\n|\n(?=\s*(?:[-*+#|>]|\d+[.)])\s?)", rules_text)
+    for sentence in re.split(r"(?<=[.!?;])\s+|[。！？；]", "\n\n".join(blocks)):
+        for line in sentence.split("\n\n"):
+            line = re.sub(r"^[\s\-*+#|>\d.)]+", "", " ".join(line.split()))
+            if any(rule.search(line) for rule in OFF_HOST):
+                return True
+    return False
+
+
 def instruction_files(root):
     found = [rel for rel in INSTRUCTION_FILES if (root / rel).is_file()]
     # Nested agent instructions one or two levels down (monorepo packages).
@@ -507,7 +543,7 @@ def main():
             "pr_english": bool(re.search(r"PR.{0,40}(English|英文)", rules_text)),
             "docs_with_change": bool(re.search(r"README.{0,60}(same PR|同一個 PR|update)", rules_text, re.I)),
             "merge_needs_approval": bool(re.search(r"(merge|合併).{0,40}(approv|同意|點頭|consent)", rules_text, re.I)),
-            "never_on_host": bool(re.search(r"(no|沒有) (node|pnpm|npm)|container", rules_text, re.I)),
+            "never_on_host": keeps_tools_off_host(rules_text),
         },
     }
     if args.save:
