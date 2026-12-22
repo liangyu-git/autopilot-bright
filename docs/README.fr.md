@@ -136,6 +136,8 @@ L’avion parle anglais et chinois ; les rapports et les messages arrivent dans
 
 ## Mettre à jour et désinstaller
 
+Les nouvelles versions peuvent s’installer toutes seules : tapez `/plugin`, ouvrez **Marketplaces**, choisissez `autopilot-bright`, puis **Turn on auto-update**. Sinon, autopilot vous prévient au début d’un travail quand une nouvelle version est sortie, et vous l’installez à la main.
+
 Dans un terminal :
 
 ```

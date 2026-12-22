@@ -136,6 +136,8 @@ El avión habla inglés y chino; los informes y mensajes llegan en el idioma en 
 
 ## Actualizar y desinstalar
 
+Las versiones nuevas pueden llegar solas: escribe `/plugin`, abre **Marketplaces**, elige `autopilot-bright` y luego **Turn on auto-update**. Si no lo activas, autopilot te avisa al empezar un trabajo cuando hay una versión nueva, y la instalas a mano.
+
 En una terminal:
 
 ```

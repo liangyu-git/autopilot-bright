@@ -55,6 +55,8 @@ Then it checks the machine and offers to fix what is missing: the commit email, 
 
 Things change later. Every run first checks, in a few seconds, what it depends on. When a run cannot work (no network, the base branch is gone), it says why and how to fix it before it makes anything. When something only looks different since `init` (another commit email, a new hook, new test commands), it tells you once and carries on.
 
+Once a day in each project, the start of a run also looks on GitHub whether a newer autopilot is out, and tells you how to get it. It never updates by itself, never waits more than a few seconds, and says nothing when GitHub does not answer. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turns the look off.
+
 ## What each run does
 
 - **`quick`**: its own worktree, a short plan, the change with its tests, every check you use, an independent review, screenshots when something visible changed, the pull request, CI.

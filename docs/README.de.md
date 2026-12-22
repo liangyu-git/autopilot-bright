@@ -136,6 +136,8 @@ Das Flugzeug spricht Englisch und Chinesisch; Berichte und Meldungen kommen in d
 
 ## Aktualisieren und entfernen
 
+Neue Versionen können von selbst kommen: Gib `/plugin` ein, öffne **Marketplaces**, wähle `autopilot-bright` und dann **Turn on auto-update**. Sonst sagt dir autopilot zu Beginn einer Arbeit, wenn es eine neue Version gibt, und du aktualisierst von Hand.
+
 In einem Terminal:
 
 ```

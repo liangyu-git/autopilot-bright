@@ -209,4 +209,7 @@ Then a short list to keep:
 - to stop a run: Esc, then "stop the run"; to go on after an interruption: "continue", in a new terminal
   after `claude --continue` in this folder;
 - `/autopilot:status` where things are, `/autopilot:doctor` when something stops, `/autopilot:init`
-  again to change an answer; the plane: `flight.enabled` and `flight.motion` in the profile.
+  again to change an answer;
+- new versions come by themselves only when that is turned on, once on each machine: `/plugin`, **Marketplaces**,
+  `autopilot-bright`, **Turn on auto-update**. Without it a run says when one is out;
+- the plane: `flight.enabled` and `flight.motion` in the profile.

@@ -136,6 +136,8 @@ Claude Code에서:
 
 ## 업데이트와 제거
 
+자동으로 업데이트하려면 `/plugin`을 입력하고 **Marketplaces**에서 `autopilot-bright`를 고른 다음 **Turn on auto-update**를 선택하세요. 켜지 않으면 새 버전이 나왔을 때 작업을 시작하면서 알려 주니, 직접 업데이트하면 됩니다.
+
 터미널에서:
 
 ```
