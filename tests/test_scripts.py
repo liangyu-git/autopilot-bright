@@ -240,7 +240,9 @@ class TicketsTest(unittest.TestCase):
 
     def test_a_run_from_request_to_done(self):
         t = lambda *a: self.repo.script("tickets.py", *a).stdout.strip()  # noqa: E731
-        t("new", "--slug", "login", "--mode", "full", "--request", "Add login")
+        run = Path(t("new", "--slug", "login", "--mode", "full", "--request", "Add login"))
+        (run / "tmp" / "scratch.log").write_text("x")
+        self.assertNotIn("scratch.log", self.repo.git("status", "--porcelain", "-uall"))
         self.assertTrue(t("add", "epic", "--title", "Sign in").startswith("E01"))
         t("add", "story", "--epic", "E01", "--title", "Form")
         t("add", "story", "--epic", "E01", "--title", "Session", "--depends", "E01-S01")

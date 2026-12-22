@@ -133,6 +133,8 @@ def cmd_new(a):
         raise SystemExit("run %s already exists" % a.slug)
     (path / "epics").mkdir(parents=True)
     (path / "stories").mkdir()
+    (path / "tmp").mkdir()  # scratch space, never committed
+    (path / "tmp" / ".gitignore").write_text("*\n", encoding="utf-8")
     state = {"slug": a.slug, "mode": a.mode, "request": a.request, "branch": a.branch,
              "base": a.base, "stage": "setup", "pr": None, "started_at": now(),
              "next": "Read the repository rules and start the first stage.",

@@ -27,6 +27,10 @@ The user started the run and walked away. From here to the pull request link:
   costly to undo, a change to shared code). The PR lists the decisions log.
 - **Write every command the way `{refs}/unattended.md` says**, so no repository hook stops the
   run for a click. The profile was rehearsed against this repository's hooks at init.
+- **Keep commands plain.** One job per command, no shell scripts of your own with background
+  jobs or `rm -rf` on a variable: Claude Code's own safety check stops removals it cannot
+  resolve, and only a person can approve them. Scratch files go in the run folder's `tmp/`
+  (`task.py finish` removes the worktree with it); never delete anything outside the worktree.
 - **Hard stops are the only exception** (end of this file).
 
 ## 2. Checkpoint every stage, keep the context small
