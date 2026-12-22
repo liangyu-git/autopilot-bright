@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import emit, load_profile, repo_root  # noqa: E402
 
 SHA = "0" * 40
+PATIENCE = 30  # seconds for one answer; a hook may take longer than anyone wants to wait here
 
 
 def forms(profile, root):
@@ -82,11 +83,38 @@ def matches_bash(matcher):
         return True
 
 
+QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\."
+# What may stand before a command without being it: an assignment, a program that only starts another.
+BEFORE = re.compile(r"(?:\w+=(?:%s|[^\s'\"\\])*|(?:timeout|time|nice|nohup|stdbuf|command|builtin)"
+                    r"(?:\s+(?:-[a-zA-Z]\s+\w+(?=\s+[-\d])|-\S+|\d[\w.]*))*)\s+" % QUOTED, re.S)
+# A shell's own words, and programs that start one named in their arguments.
+COMPOUND = re.compile(r"(?:if|for|while|until|case|select|function|env|xargs|eval|exec|sudo|(?:ba|da|z)?sh\s+-\w*c)\b|\[\[|\{|\w+\s*\(")
+
+
 def parts_of(command):
-    """The single commands in a Bash input, without their leading assignments."""
-    command = re.sub(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n.*?^\s*\3$", r"\1", command, flags=re.S | re.M)
-    parts = re.findall(r"(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.|[^;&|\n'\"\\])+", command)
-    return [re.sub(r"^\s*(?:\w+=\S*\s+)*", "", part).strip() for part in parts]
+    """The single commands in a Bash input, each also without what stands before it; None when the
+    input cannot be taken apart here."""
+    heredoc = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n(.*?)^\s*\3$", re.S | re.M)
+    if any(not m.group(2) and re.search(r"\$\(|`", m.group(4)) for m in heredoc.finditer(command)):
+        return None
+    command = re.sub(r"\s*\d?>&\d", "", heredoc.sub(r"\1", command))
+    pieces = r"(?:%s|[^;&|\n'\"\\])+" % QUOTED
+    if re.search(r"['\"]", re.sub(pieces, "", command)) or re.search(r"[<>]\(", re.sub(QUOTED, "", command)):
+        return None
+    out = []
+    for part in re.findall(pieces, command):
+        part = part.strip()
+        if part.startswith("("):
+            part = part[1:].strip()
+        if part.endswith(")") and "(" not in part:
+            part = part[:-1].strip()
+        out.append(part)
+        while BEFORE.match(part):
+            part = part[BEFORE.match(part).end():]
+            out.append(part)
+        if COMPOUND.match(part):
+            return None
+    return out
 
 
 def applies(hook, command):
@@ -101,11 +129,13 @@ def applies(hook, command):
         return True
     pattern = re.sub(r":\*$", " *", pattern)
     parts = parts_of(command)
+    if parts is None:
+        return True  # so does Claude Code when it cannot split the input
     if re.search(r"\$\(|`|\$\w|\$\{", re.sub(r"'[^']*'", "", " ; ".join(parts))):
         if " " in re.sub(r" \*$", "", pattern):
             return True  # Claude Code runs it: it cannot know what the shell fills in
         for inner in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", command):
-            parts += parts_of(inner[0] or inner[1])
+            parts += parts_of(inner[0] or inner[1]) or [""]
     regex = ".*".join(re.escape(piece) for piece in pattern.split("*"))
     if pattern.endswith(" *") and pattern.count("*") == 1:
         regex = re.escape(pattern[:-2]) + r"(\s.*)?"
@@ -134,20 +164,24 @@ def bash_hooks(root):
                     continue
                 if h.get("type", "command") == "command" and h.get("command"):
                     hooks.append({"file": str(f), "command": h["command"], "args": h.get("args"),
-                                  "if": h.get("if"), "timeout": h.get("timeout", 60)})
+                                  "if": h.get("if"), "timeout": h.get("timeout", 600),
+                                  "onFailure": h.get("onFailure")})
     return [] if is_off else hooks
 
 
-def decide(stdout, code):
+def decide(stdout, code, blocks_on_failure=False):
     """allow, ask or deny, and the reason, from what a hook printed and its exit code."""
+    failed = ("deny", "the hook failed, and its onFailure is block") if blocks_on_failure else ("allow", "")
     if code == 2:
         return "deny", "exit code 2"
+    if code and blocks_on_failure:
+        return failed
     text = stdout.strip()
     if text.startswith("{"):
         try:
             data = json.loads(text)
         except ValueError:
-            return "allow", ""
+            return failed
         specific = data.get("hookSpecificOutput") or {}
         decision = specific.get("permissionDecision") or {
             "block": "deny", "approve": "allow"}.get(data.get("decision"), "")
@@ -158,6 +192,9 @@ def decide(stdout, code):
 
 
 def run_hook(hook, command, root):
+    if "timed_out" in hook:
+        return hook["timed_out"]  # it would only take as long again
+    blocks = hook["onFailure"] == "block"
     payload = json.dumps({
         "session_id": "autopilot-rehearsal", "hook_event_name": "PreToolUse",
         "tool_name": "Bash", "tool_input": {"command": command, "description": "rehearsal"},
@@ -170,12 +207,16 @@ def run_hook(hook, command, root):
     try:
         p = subprocess.run(call, input=payload, cwd=root, env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           universal_newlines=True, timeout=hook["timeout"])
+                           universal_newlines=True, timeout=min(hook["timeout"], PATIENCE))
     except subprocess.TimeoutExpired:
-        return "ask", "the hook timed out"
-    except OSError:  # it does not start, so it decides nothing
-        return "allow", ""
-    return decide(p.stdout, p.returncode)
+        if hook["timeout"] > PATIENCE:
+            hook["timed_out"] = "ask", "no answer within %s seconds" % PATIENCE
+        else:
+            hook["timed_out"] = ("deny", "the hook timed out, and its onFailure is block") if blocks else ("allow", "")
+        return hook["timed_out"]
+    except OSError:
+        return decide("", 127, blocks)
+    return decide(p.stdout, p.returncode, blocks)
 
 
 def main():
