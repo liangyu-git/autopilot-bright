@@ -93,5 +93,22 @@ class OneSuiteOnceTest(unittest.TestCase):
         self.assertEqual(self.verify("pytest", 'python -m pip install -e ".[test]"'), ["pytest"])
 
 
+class TrailerTest(unittest.TestCase):
+    def attribution(self, count, body=""):
+        repo = Repo(["feat: change %d%s" % (i, body) for i in range(count)])
+        try:
+            found = repo.scan()
+            return found["commit"]["ai_attribution"]["value"], config.defaults(found)["commit"]["ai_attribution"]
+        finally:
+            repo.close()
+
+    def test_a_history_without_a_trailer_recommends_none(self):
+        self.assertEqual(self.attribution(10), ("none", "forbidden"))
+
+    def test_a_short_history_or_one_with_trailers_does_not(self):
+        self.assertEqual(self.attribution(9), ("unknown", "allowed"))
+        self.assertEqual(self.attribution(10, "\n\nCo-Authored-By: Claude <noreply@anthropic.com>"), ("used", "allowed"))
+
+
 if __name__ == "__main__":
     unittest.main()

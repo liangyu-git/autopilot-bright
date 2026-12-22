@@ -99,7 +99,7 @@ def defaults(scan):
         "commit": {
             "style": style if style in STYLES else "plain",
             "sections": commit.get("sections") or [],
-            "ai_attribution": "forbidden" if (commit.get("ai_attribution") or {}).get("value") == "forbidden" else "allowed",
+            "ai_attribution": "forbidden" if (commit.get("ai_attribution") or {}).get("value") in ("forbidden", "none") else "allowed",
             "examples": commit.get("examples") or [],
         },
         "merge": {
