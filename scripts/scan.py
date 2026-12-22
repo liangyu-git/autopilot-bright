@@ -1,9 +1,10 @@
 """Read how this repository works, so init asks only what it cannot tell.
 
-    sh run scan.py [--repo DIR] [--no-network]
+    sh run scan.py [--repo DIR] [--no-network] [--save]
 
 Prints JSON: each finding has a value, a confidence (high, medium, low) and the evidence it
-came from. Nothing is written. `--no-network` skips the GitHub calls (gh).
+came from. `--no-network` skips the GitHub calls (gh). `--save` also keeps it in the clone's git
+directory, where config.py reads it; otherwise nothing is written.
 """
 
 import argparse
@@ -18,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import common_dir, emit, git, repo_root  # noqa: E402
+from common import common_dir, emit, git, in_the_way, repo_root  # noqa: E402
 
 INSTRUCTION_FILES = [
     "CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md",
@@ -74,6 +75,13 @@ def remote_info(root):
     host = m.group(1) if m else ("other" if url else "none")
     slug = "%s/%s" % (m.group(2), m.group(3)) if m else ""
     return url, host, slug
+
+
+def origin_host(root):
+    """The GitHub that origin names, an Enterprise one too; None when it names no machine."""
+    url, host, _ = remote_info(root)
+    m = re.match(r"(?:\w+://)(?:[^@/]+@)?([^:/]+)|(?:[^@/:]+@)?([^:/]+):(?!//)", url)
+    return host if host not in ("other", "none") else (m.group(1) or m.group(2)) if m else None
 
 
 def default_branch(root, repo_view, rules_text="", merged_bases=None):
@@ -372,11 +380,10 @@ def branch_pattern(root, user, rules_text):
         for hook in sorted((root / ".claude/hooks").iterdir()):
             if "branch" in hook.name:
                 evidence.append("a Claude hook guards branch names: .claude/hooks/" + hook.name)
-    # Git makes no dev/x beside a branch named dev.
-    wanted = (value or DEFAULT_PATTERN).replace("{user}", user)
-    in_the_way = [h for h in heads if wanted.startswith(h + "/")]
-    if in_the_way:
-        return finding("autopilot/{slug}", "medium", *evidence, "a branch named %s leaves no room for %s" % (in_the_way[0], wanted))
+    wanted = value or DEFAULT_PATTERN
+    blocking = [h for h in heads if in_the_way(h, wanted, user)]
+    if blocking:
+        return finding("autopilot/{slug}", "medium", *evidence, "a branch named %s leaves no room for %s" % (blocking[0], wanted))
     return finding(value, confidence, *evidence)
 
 

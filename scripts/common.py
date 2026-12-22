@@ -124,6 +124,11 @@ def branch_prefixes(p):
     return out
 
 
+def in_the_way(branch, template, user):
+    """Whether a branch leaves no room for the names: git makes no dev/x beside a branch dev."""
+    return template.replace("{user}", user).startswith(branch + "/")
+
+
 def user_name(start, profile, earlier):
     """The name for {user} in a clone whose own profile has none. `earlier`: the one in the shared profile,
     which releases up to 0.3.2 gave to everybody. It holds while there are branches under it, or a task
