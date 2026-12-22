@@ -1,0 +1,30 @@
+{
+  "slug": "audit-fixes-and-readme-languages",
+  "mode": "full",
+  "request": "依照 .brainstorm/audit-0.3.0.md 把還沒完成的項目逐項重現並修復，再完整檢查一次有沒有漏掉的問題；README 做成多語言、簡單安裝、完整使用說明，每個語系各有動畫 demo；status line 先支援中英，其他語系嚴格審查後才放",
+  "branch": "feature/audit-fixes-and-readme-languages",
+  "base": "main",
+  "language": "zh-Hant",
+  "stage": "plan",
+  "pr": null,
+  "started_at": "2026-12-22T13:09:56+08:00",
+  "next": "Stage 4: build E01-S01",
+  "history": [
+    {
+      "at": "2026-12-22T13:09:56+08:00",
+      "stage": "setup",
+      "note": "run started"
+    },
+    {
+      "at": "2026-12-22T13:12:52+08:00",
+      "stage": "setup",
+      "note": ""
+    },
+    {
+      "at": "2026-12-22T13:15:59+08:00",
+      "stage": "plan",
+      "note": ""
+    }
+  ],
+  "updated_at": "2026-12-22T13:15:59+08:00"
+}
