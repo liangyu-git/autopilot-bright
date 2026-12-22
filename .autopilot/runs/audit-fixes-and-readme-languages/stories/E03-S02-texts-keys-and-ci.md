@@ -1,7 +1,7 @@
 ---
 id: E03-S02
 title: Texts, keys and CI
-status: review
+status: done
 epic: E03
 depends: E03-S01
 ---
@@ -37,3 +37,5 @@ Every Python test class (`python3 -m unittest discover -s tests`, split per clas
 - tests/test_profile_keys.py failed first; it also found `pr.draft`, which no rule used.
 - `claude plugin validate .` and `claude plugin test .` ran in a node:24 container without a sign-in; the job itself runs first on the pull request.
 - `node docs/demo/make.mjs --check` joins the `plugin` job with E04.
+
+- 2026-12-22T14:37 done: reviewed by the second audit, findings fixed
