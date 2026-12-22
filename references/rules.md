@@ -132,8 +132,13 @@ know is not invented:
   own when `cwd` is not `.`, then `<run>` exactly as the profile has it.
   Read the output; a passing claim needs a passing run.
 - When `ci.command` is set, run it once on the final head. When `ci.wait_for_checks` is true,
-  wait for the pull request's checks (`gh pr checks <n> --watch --fail-fast`, at most
-  `ci.timeout_minutes`).
+  wait for the pull request's checks: `sh {scripts}/run checks.py <n>` in the worktree, started in
+  the background (`run_in_background`), because it lasts as long as the CI does. Then end the turn:
+  Claude is woken when it ends. Exit code 0: passed. 1: failed, with the names and links
+  (`gh run view <run> --log-failed | tail -60` shows why). 3: this repository ran no check here; say so
+  in the pull request, it is no failure. 4: over `ci.timeout_minutes`; report it as still running.
+  5: it says what is wrong. Never use `gh pr checks --watch`: right after a push it fails, or
+  shows the checks of the commit before.
 - A failure in a file the branch does not touch is pre-existing: say so in the PR, do not fix
   it in this branch.
 - An environment problem (a missing dependency, a tool that will not start) is fixed within the

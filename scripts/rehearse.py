@@ -38,7 +38,7 @@ def forms(profile, root):
          % (base, branch)),
         ("read a pull request", "gh pr view 1 --json number,headRefOid,state,statusCheckRollup"),
         ("read review comments", "gh api repos/OWNER/REPO/pulls/1/comments --paginate"),
-        ("read checks", "gh pr checks 1"),
+        ("wait for the checks", "sh %s/run checks.py 1" % plugin),
         ("mark ready", "gh pr ready 1"),
         ("comment on a pull request", "gh pr comment 1 --body-file /tmp/autopilot-comment.md"),
         ("record a decision", "sh %s/run tickets.py decide --run example --by pm --stdin <<'END_OF_TEXT'\ntext: Example\nEND_OF_TEXT"
