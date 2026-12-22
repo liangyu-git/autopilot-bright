@@ -116,16 +116,18 @@ def default_branch(root, repo_view, rules_text="", merged_bases=None):
     return finding(current or "main", "low", "the remote names no default; using the current branch")
 
 
-def git_user(slug, root):
-    """The account name for {user} in branch names: the repository owner when that account is
-    signed in to gh (a personal repo checked out next to a work account), else the active one."""
-    owner = slug.split("/")[0] if slug else ""
-    if owner and shutil.which("gh"):
+def account(root, online=True):
+    """The name for {user} in branch names: the repository owner when that account is signed in to gh (a
+    personal repo checked out next to a work account), else the active one, else the first name git has."""
+    _, host, slug = remote_info(root)
+    name = None
+    if online and host == "github.com" and shutil.which("gh"):
+        owner = slug.split("/")[0]
         p = subprocess.run(["gh", "auth", "token", "--user", owner], cwd=str(root),
                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
-        if p.returncode == 0 and p.stdout.strip():
-            return owner
-    return None
+        name = owner if p.returncode == 0 and p.stdout.strip() else (gh_json(["api", "user"], root) or {}).get("login")
+    name = name or git("config", "user.name", cwd=root, check=False).split(" ")[0].lower()
+    return re.sub(r"\.{2,}", ".", re.sub(r"[^\w.-]+", "", name)).strip(".-") or "me"
 
 
 INSTALLING = re.compile(r"\b(pip3?|npm|pnpm|yarn|bun|uv|poetry|gem|bundle|composer|apt|apt-get|brew)\s+"
@@ -701,9 +703,7 @@ def main():
     repo_view = gh_json(["repo", "view", slug, "--json", "defaultBranchRef,visibility,isPrivate"], root) if online else None
     repo_api = gh_json(["api", "repos/" + slug], root) if online and slug else None
     actions = gh_json(["api", "repos/%s/actions/permissions" % slug], root) if online and slug else None
-    user = git_user(slug, root) if online else None
-    user = user or ((gh_json(["api", "user"], root) or {}).get("login") if online else None)
-    user = user or git("config", "user.name", cwd=root, check=False).split(" ")[0].lower() or "me"
+    user = account(root, online)
 
     files = instruction_files(root)
     rules_text = "\n".join(read(root, f) for f in files)

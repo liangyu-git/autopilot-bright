@@ -25,8 +25,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (TEAM, common_dir, emit, icon_ok, join_teams, load_profile, main_root, profile_paths,  # noqa: E402
-                    read_profile, save_profile, write_json)
+from common import (TEAM, branch_prefixes, common_dir, emit, has_branches, icon_ok, join_teams, load_profile,  # noqa: E402
+                    main_root, profile_paths, read_profile, save_profile, write_json)
 from rehearse import READ_ONLY, has_ours, split  # noqa: E402
 from scan import is_check  # noqa: E402
 
@@ -231,17 +231,6 @@ def problems(p):
         out.append("flight.words must be a map of phrase to text")
     if p.get("icons") not in (None, "emoji", "ascii"):
         out.append("icons must be emoji or ascii")
-    return out
-
-
-def branch_prefixes(p):
-    """What the names of autopilot's own branches start with."""
-    out = []
-    for key, kind in (("branch_template", "feat"), ("fix_branch_template", "fix")):
-        name = (p.get(key) or "").replace("{user}", p.get("user") or "me").replace("{type}", kind)
-        prefix = re.split(r"\{(?:slug|id)\}", name)[0]
-        if prefix and prefix not in out:
-            out.append(prefix)
     return out
 
 
@@ -508,6 +497,7 @@ def write_profile(source, scope, changes):
     """Save the profile of a scope; says what was added on the way."""
     paths = profile_paths()
     team = read_profile(paths["shared"])
+    earlier = (team or {}).pop("user", None)  # of 0.3.2 and before: nobody's own, see user_name()
     beside = scope == "local" and team is not None
     scan = common_dir() / "autopilot" / "scan.json"
     known = from_scan() if scan.exists() else defaults({})
@@ -518,8 +508,7 @@ def write_profile(source, scope, changes):
         profile = from_scan()
     else:
         effective = load_profile()
-        profile = whole_team(team if scope == "shared" and team is not None else effective)
-        profile.setdefault("user", effective["user"])
+        profile = dict(whole_team(team if scope == "shared" and team is not None else effective), user=effective["user"])
         if not beside:  # what the team does not have yet is not this machine's to decide
             added = fill(profile, known)
     profile.pop("_scopes", None)
@@ -529,17 +518,22 @@ def write_profile(source, scope, changes):
     found = problems(profile)
     if found:
         raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
+    before = read_profile(paths["local"]) or {}
+    user = profile.pop("user", None)
+    if source == "profile" and user == effective["user"]:
+        user = None  # nobody chose it just now
     if scope == "shared":
-        is_first = team is None and source != "profile"
-        user = profile.pop("user", None)
+        mine = before
+        if team is None and source != "profile":
+            mine = {}  # new answers for everyone: the ones this machine had before would hide them
         team = chosen_team(profile)
-        path = save_profile(team, "shared")
-        mine = read_profile(paths["local"]) or {}
-        mine.setdefault("user", user or load_profile()["user"])
-        if is_first:  # new answers for everyone: the ones this machine had before would hide them
-            mine = {"user": mine["user"]}
+        in_use = earlier and has_branches(None, dict(profile, user=earlier))
+        path = save_profile(dict(team, user=earlier) if in_use else team, "shared")
     else:
         mine = profile
+    is_chosen = source == "stdin" or any(change.startswith("user=") for change in changes)
+    user = user if is_chosen and user else before.get("user") or user
+    mine = dict(mine, user=user) if user else mine
     mine = chosen_team(mine, team)
     if team is not None:
         mine = {key: value for key, value in mine.items() if key == "user" or key not in team or team[key] != value}
