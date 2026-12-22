@@ -65,6 +65,12 @@ class NoCheckTest(unittest.TestCase):
         self.assertIn("warn no check is set", doctor)
         self.assertIn("No check is set", start)
 
+    def test_a_python_tool_that_is_not_installed_is_named(self):
+        def check(run):
+            return self.notices(verify=[{"name": "t", "cwd": ".", "run": run}])
+        self.assertIn("warn no_such_tool is not installed here", check("python3 -m no_such_tool -q")[0])
+        self.assertEqual(check("python3 -m unittest")[0], "")
+
     def test_a_project_with_a_check_is_not(self):
         for profile in ({"verify": [{"name": "t", "cwd": ".", "run": "git --version"}]},
                         {"verify": [], "ci": {"command": "sh ci.sh"}}):

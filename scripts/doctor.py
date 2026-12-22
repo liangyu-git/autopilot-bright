@@ -197,7 +197,12 @@ def profile_checks(root, profile):
         cwd = root / (group.get("cwd") or ".")
         # What the setup of a task's worktree installs is not in this checkout yet.
         local = "/" in tool and ((cwd / tool).exists() or tool.startswith(("vendor/", "node_modules/")))
-        if tool and not local and tool not in ("cd", "ssh") and not shutil.which(tool):
+        is_missing = bool(tool) and not local and tool not in ("cd", "ssh") and not shutil.which(tool)
+        if not is_missing and words[1:2] == ["-m"] and re.match(r"python3?$", tool) and run(
+                [tool, "-c", "import importlib.util, sys; sys.exit(not importlib.util.find_spec(sys.argv[1]))",
+                 "".join(words[2:3])], cwd=cwd)[0]:
+            tool, is_missing = "".join(words[2:3]), True
+        if is_missing:
             result(out, "verify", "warn", Text("%s is not installed here, and the check \"%s\" uses it",
                                                    tool, group.get("run")),
                    Text("install %s, or /autopilot:init to change the check", tool))

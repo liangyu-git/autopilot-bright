@@ -403,13 +403,26 @@ def package_manager(folder):
     return "npm"
 
 
+NOT_OURS = {"node_modules", "vendor", "venv", "bin", "obj", "dist", "build", "target"}
+
+
+def find(folder, name, depth):
+    """Files whose name matches, down to `depth` folders below, without what tools put there."""
+    out = []
+    for here, dirs, files in os.walk(str(folder)):
+        level = len(Path(here).relative_to(folder).parts)
+        dirs[:] = sorted(d for d in dirs if level < depth and d not in NOT_OURS and not d.startswith("."))
+        out += [Path(here) / f for f in sorted(files) if re.search(name, f)]
+    return out
+
+
 def uses_pytest(folder):
-    """Whether pytest runs the tests of a Python project that has no pyproject to say so."""
+    """Whether a Python project whose pyproject does not say so has pytest run its tests."""
     if any((folder / f).is_file() for f in ("pytest.ini", "conftest.py", "tests/conftest.py", "test/conftest.py")):
         return True
     if "[tool:pytest]" in read(folder, "setup.cfg") or re.search(r"^\[pytest\]", read(folder, "tox.ini"), re.M):
         return True
-    lists = [p for pattern in ("*requirements*.txt", "requirements/*.txt", "Pipfile") for p in folder.glob(pattern)]
+    lists = [p for pattern in ("*requirements*.txt", "requirements/*.txt", "tests/*requirements*.txt", "Pipfile") for p in folder.glob(pattern)]
     return any(re.search(r"^\s*pytest\b(?!-)", read(folder, p.relative_to(folder)), re.M) for p in lists)
 
 
@@ -424,47 +437,70 @@ def has_any(folder, *patterns):
     return any(True for pattern in patterns for _ in folder.glob(pattern))
 
 
-def dotnet_test(folder):
-    """`dotnet test`, naming what to test when the folder does not hold exactly one candidate."""
-    projects = [p for ext in ("csproj", "fsproj") for pattern in ("*.", "*/*.", "*/*/*.") for p in folder.glob(pattern + ext)]
-    tests = sorted(p for p in projects if re.search(r"Tests?$", p.stem)
-                   or re.search(r"Microsoft\.NET\.Test\.Sdk|MSTest\.Sdk", read(folder, p.relative_to(folder))))
-    if not tests:
-        return None
-    solutions = sorted(p for pattern in ("*.sln", "*.slnx") for p in folder.glob(pattern))
-    here = solutions + [p for p in projects if p.parent == folder]
-    if len(here) == 1 and (solutions or here == tests):
-        return "dotnet test"
-    return "dotnet test " + shlex.quote(str((solutions or tests)[0].relative_to(folder)))
+def dotnet_tests(root):
+    """`dotnet test` commands that run every test project once: a solution runs those it lists, and the
+    ones no solution lists run by themselves."""
+    left = [p for p in find(root, r"\.(cs|fs)proj$", 5) if re.search(r"Tests?$", p.stem)
+            or re.search(r"Microsoft\.NET\.Test\.Sdk|MSTest\.Sdk", read(root, p.relative_to(root)))]
+    if not left:
+        return []
+    listed = {s: read(root, s.relative_to(root)) for s in find(root, r"\.slnx?$", 2)}
+    chosen = []
+    while left:
+        holds = {s: [p for p in left if re.search(r"[\\/\"]" + re.escape(p.name), text)] for s, text in listed.items()}
+        best = max(sorted(holds), key=lambda s: len(holds[s]), default=None)
+        if best is None or not holds[best]:
+            break
+        chosen.append(best)
+        left = [p for p in left if p not in holds[best]]
+    chosen += left
+    here = [f for f in os.listdir(str(root)) if re.search(r"\.(slnx?|csproj|fsproj)$", f)]
+    if [str(p.relative_to(root)) for p in chosen] == here:
+        return ["dotnet test"]
+    return ["dotnet test " + shlex.quote(str(p.relative_to(root))) for p in chosen]
 
 
-NOT_OURS = {"node_modules", "vendor", ".venv", "venv"}
+PROJECT_FILES = ("package.json", "pyproject.toml", "go.mod", "Cargo.toml", "Package.swift", "pytest.ini", "requirements*.txt",
+                 "Pipfile", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
+                 "Gemfile", "composer.json")
+
+
+def project_folders(root):
+    """The root and the project folders one and two levels down."""
+    found = set()
+    for name in PROJECT_FILES:
+        for p in list(root.glob("*/" + name)) + list(root.glob("*/*/" + name)):
+            parts = p.parent.relative_to(root).parts
+            # A list of packages beside the tests or the docs makes no project of that folder.
+            is_list = name == "requirements*.txt" and parts[-1] in ("requirements", "tests", "test", "docs")
+            if not NOT_OURS & set(parts) and not any(d.startswith(".") for d in parts) and not is_list:
+                found.add(p.parent)
+    return [root] + sorted(found)
+
+
+def is_module(folder, root, *names):
+    """Whether a folder above, up to the root, holds the build this one is a part of."""
+    above = [p for p in folder.parents if p == root or root in p.parents] if folder != root else []
+    return any(has_any(p, *names) for p in above)
 
 
 def commands(root):
-    """Check commands per project folder: the root and package folders two levels down. A kind is a
-    key ("test"); a second language in the same folder adds its own ("test php")."""
+    """Check commands per project folder. A kind is a key ("test"); what another language adds beside a
+    package.json or a first suite carries its name ("test php")."""
     out = []
-    folders = [root] + sorted(
-        p.parent for pat in ("*/package.json", "*/*/package.json", "*/pyproject.toml",
-                             "*/*/pyproject.toml", "*/go.mod", "*/Cargo.toml", "*/Package.swift",
-                             "*/pytest.ini", "*/requirements*.txt", "*/Pipfile", "*/pom.xml", "*/build.gradle",
-                             "*/build.gradle.kts", "*/Gemfile", "*/composer.json")
-        for p in root.glob(pat) if not NOT_OURS & set(p.relative_to(root).parts)
-    )
-    seen = set()
-    for folder in folders:
-        if folder in seen:
-            continue
-        seen.add(folder)
+    for folder in project_folders(root):
         rel = "." if folder == root else str(folder.relative_to(root))
         found = {}
+        has_package = (folder / "package.json").is_file()
 
         def add(kind, run, language):
-            found[kind if kind not in found else "%s %s" % (kind, language)] = run
+            found["%s %s" % (kind, language) if has_package or kind in found else kind] = run
+
+        def has(kind):
+            return any(key.split(" ")[0] == kind for key in found)
 
         pkg = folder / "package.json"
-        if pkg.is_file():
+        if has_package:
             try:
                 scripts = json.loads(pkg.read_text(encoding="utf-8")).get("scripts") or {}
             except ValueError:
@@ -483,9 +519,12 @@ def commands(root):
                     found[name] = "%s run %s" % (pm, name)
         py = folder / "pyproject.toml"
         text = read(folder, "pyproject.toml")
-        runner = ("uv run " if (folder / "uv.lock").exists() else "poetry run " if "[tool.poetry]" in text
+        runner = ("uv run " if (folder / "uv.lock").exists() else "poetry run " if "[tool.poetry" in text or (folder / "poetry.lock").exists()
                   else "pipenv run " if (folder / "Pipfile").exists() else "")
-        if "pytest" in text or uses_pytest(folder):
+        installs = {"poetry run ": "poetry install", "pipenv run ": "pipenv install --dev"}  # uv run installs by itself
+        if runner in installs:
+            add("install", installs[runner], "python")
+        if ("pytest" in text or uses_pytest(folder)) and find(folder, r"^(test_.*|.*_test|tests)\.py$", 4):
             # Without a project to install, `python3 -m` puts the folder itself on the import path.
             add("test", runner + "pytest" if runner or py.is_file() else "python3 -m pytest", "python")
         if "[tool.ruff" in text:
@@ -499,16 +538,16 @@ def commands(root):
             add("test", "cargo test", "rust")
             add("lint", "cargo clippy -- -D warnings", "rust")
         # The modules of one Maven or Gradle build are tested from its top.
-        if (folder / "pom.xml").is_file() and (folder == root or not (root / "pom.xml").is_file()):
+        if (folder / "pom.xml").is_file() and not is_module(folder, root, "pom.xml"):
             add("test", wrapper(folder, "mvnw", "mvn") + " -q test", "java")
-        elif has_any(folder, "*.gradle", "*.gradle.kts") and (folder == root or not has_any(root, "*.gradle", "*.gradle.kts")):
+        elif has_any(folder, "*.gradle", "*.gradle.kts") and not is_module(folder, root, "*.gradle", "*.gradle.kts"):
             gradle = wrapper(folder, "gradlew", "gradle")
             if has_any(folder, "src/test", "*/src/test", "*/*/src/test"):
                 add("test", gradle + " test", "java")
             elif has_any(folder, "src/*Test", "*/src/*Test"):  # Kotlin Multiplatform has no task named test
                 add("test", gradle + " check", "java")
-        if folder == root and dotnet_test(folder):
-            add("test", dotnet_test(folder), "dotnet")
+        for run in dotnet_tests(root) if folder == root else []:
+            add("test", run, run.replace("dotnet test", "dotnet"))
         if (folder / "Gemfile").is_file():
             if (folder / "spec").is_dir():
                 add("test", "bundle exec rspec", "ruby")
@@ -530,13 +569,13 @@ def commands(root):
         if mk.is_file():
             targets = re.findall(r"^([a-zA-Z][\w-]*):", mk.read_text(encoding="utf-8", errors="replace"), re.M)
             for t in ("ci", "check", "verify", "test", "lint"):
-                if t in targets:
-                    found.setdefault(t, "make " + t)
+                if t in targets and not has(t):
+                    found[t] = "make " + t
         if (folder / "Package.swift").is_file():
             found.setdefault("build", "swift build")
             if (folder / "Tests").is_dir():
-                found.setdefault("test", "swift test")
-        if "test" not in found and folder == root:
+                add("test", "swift test", "swift")
+        if not has("test") and folder == root:
             for tests in ("tests", "test"):
                 if list((folder / tests).glob("test_*.py")):
                     # -t . fails on a folder that is no package, and relative imports in one need it.

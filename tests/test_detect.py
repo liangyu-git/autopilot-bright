@@ -156,12 +156,30 @@ class ToolchainTest(unittest.TestCase):
     def test_pytest_in_a_folder_of_its_own(self):
         self.assertEqual(self.checks({"api/requirements.txt": "flask\npytest\n", "api/tests/test_a.py": ""}),
                          [("api", "python3 -m pytest")])
+        self.assertEqual(self.checks({"services/api/pytest.ini": "[pytest]\n", "services/api/test_a.py": ""}),
+                         [("services/api", "python3 -m pytest")])
+
+    def test_pytest_only_where_there_are_tests(self):
+        for name in ("requirements.txt", "requirements/requirements-dev.txt", "docs/requirements.txt", "pytest.ini"):
+            self.assertEqual(self.checks({name: "pytest\n", "app.py": ""}), [], name)
+        self.assertEqual(self.checks({"tests/requirements.txt": "pytest\n", "tests/unit/test_a.py": ""}),
+                         [(".", "python3 -m pytest")], "the folder of the tests is no project of its own")
+        self.assertEqual(self.checks({"pytest.ini": "[pytest]\n", "shop/orders/tests.py": ""}), [(".", "python3 -m pytest")])
 
     def test_a_pyproject_that_does_not_name_pytest(self):
-        self.assertEqual(self.checks({"pyproject.toml": "[project]\nname = 'x'\n", "uv.lock": "", "tests/conftest.py": ""}),
-                         [(".", "uv run pytest")])
+        self.assertEqual(self.checks({"pyproject.toml": "[project]\nname = 'x'\n", "uv.lock": "", "tests/conftest.py": "",
+                                      "tests/test_a.py": ""}), [(".", "uv run pytest")])
         self.assertEqual(self.checks({"pyproject.toml": "[project]\nname = 'x'\n", "tests/test_a.py": ""}),
                          [(".", "python3 -m unittest discover -s tests")])
+
+    def test_a_python_project_installs_its_packages_in_the_worktree(self):
+        for files, test, install in (
+                ({"Pipfile": '[dev-packages]\npytest = "*"\n'}, "pipenv run pytest", "pipenv install --dev"),
+                ({"pyproject.toml": "[tool.poetry.group.dev.dependencies]\npytest = '8'\n", "poetry.lock": ""},
+                 "poetry run pytest", "poetry install")):
+            profile = self.found(dict(files, **{"tests/test_a.py": ""}))
+            self.assertEqual([v["run"] for v in profile["verify"]], [test])
+            self.assertEqual(profile["worktree_setup"], [install])
 
     def test_gradle(self):
         module = {"settings.gradle.kts": "", "build.gradle.kts": "", "app/build.gradle.kts": "",
@@ -183,13 +201,27 @@ class ToolchainTest(unittest.TestCase):
         self.assertEqual(self.checks({"pom.xml": ""}), [(".", "mvn -q test")])
         self.assertEqual(self.checks({"server/pom.xml": ""}), [("server", "mvn -q test")])
 
-    def test_dotnet(self):
+    def test_dotnet_tests_every_test_project_once(self):
         test = '<PackageReference Include="Microsoft.NET.Test.Sdk" />'
-        self.assertEqual(self.checks({"App.sln": "", "tests/App.Tests/App.Tests.csproj": test}), [(".", "dotnet test")])
-        self.assertEqual(self.checks({"A.sln": "", "B.sln": "", "T/T.csproj": test}), [(".", "dotnet test A.sln")])
-        self.assertEqual(self.checks({"src/App/App.csproj": "", "tests/App.Tests/App.Tests.csproj": test}),
-                         [(".", "dotnet test tests/App.Tests/App.Tests.csproj")])
-        self.assertEqual(self.checks({"App.sln": "", "App/App.csproj": ""}), [], "no tests, no test command")
+        names = 'Project("{F}") = "%s", "%s.csproj"\n'
+        both = names % ("A.Tests", "A.Tests") + names % ("B.Tests", "B.Tests")
+        self.assertEqual(self.checks({"App.sln": names % ("A.Tests", "A.Tests"), "test/A.Tests/A.Tests.csproj": test}),
+                         [(".", "dotnet test")])
+        self.assertEqual(self.checks({"backend/App.sln": both, "backend/src/x/A.Tests/A.Tests.csproj": test,
+                                      "backend/src/x/B.Tests/B.Tests.csproj": test}), [(".", "dotnet test backend/App.sln")])
+        self.assertEqual(self.checks({"src/App/App.csproj": "", "test/A.Tests/A.Tests.csproj": test,
+                                      "test/B.Tests/B.Tests.csproj": test}),
+                         [(".", "dotnet test test/A.Tests/A.Tests.csproj"), (".", "dotnet test test/B.Tests/B.Tests.csproj")])
+        self.assertEqual(self.checks({"App.sln": names % ("A.Tests", "A.Tests"), "All.sln": both,
+                                      "A.Tests/A.Tests.csproj": test, "B.Tests/B.Tests.csproj": test}),
+                         [(".", "dotnet test All.sln")], "the one that holds them all")
+        self.assertEqual(self.checks({"App.sln": names % ("Data.Tests", "Data.Tests"), "Tests/Tests.csproj": test}),
+                         [(".", "dotnet test Tests/Tests.csproj")], "Data.Tests is not Tests")
+        self.assertEqual(self.checks({"App.sln": names % ("A.Tests", "A.Tests"), "A.Tests/A.Tests.csproj": test,
+                                      "B.Tests/B.Tests.csproj": test}),
+                         [(".", "dotnet test App.sln"), (".", "dotnet test B.Tests/B.Tests.csproj")])
+        self.assertEqual(self.checks({"App.sln": names % ("App", "App"), "App/App.csproj": "",
+                                      "node_modules/x/X.Tests.csproj": test}), [], "no tests, no test command")
 
     def test_ruby(self):
         self.assertEqual(self.checks({"Gemfile": "gem 'rspec'\n", "spec/a_spec.rb": ""}), [(".", "bundle exec rspec")])
@@ -204,12 +236,30 @@ class ToolchainTest(unittest.TestCase):
         self.assertEqual(self.checks({"composer.json": "{}", "phpunit.xml.dist": ""}), [(".", "vendor/bin/phpunit")])
         self.assertEqual(self.checks({"composer.json": "{}"}), [])
 
+    def test_a_check_script_of_one_language_leaves_the_other_its_suite(self):
+        files = {"package.json": '{"scripts": {"check": "tsc", "test": "vitest"}}', "composer.json": '{"scripts": {"test": "pest"}}'}
+        self.assertEqual(self.checks(files), [(".", "npm run check"), (".", "composer test")])
+        self.assertEqual(self.checks(dict(files, Makefile="check:\n\ttrue\n")), [(".", "npm run check"), (".", "composer test")])
+        self.assertEqual(self.checks({"Makefile": "check:\n\ttrue\n", "composer.json": '{"scripts": {"test": "pest"}}'}),
+                         [(".", "make check")])
+
+    def test_projects_two_folders_down(self):
+        for files, run in (({"pom.xml": ""}, "mvn -q test"), ({"build.gradle.kts": "", "src/test/a": ""}, "gradle test"),
+                           ({"settings.gradle": "", "core/src/test/a": ""}, "gradle test"),
+                           ({"Gemfile": "", "spec/a_spec.rb": ""}, "bundle exec rspec"),
+                           ({"composer.json": '{"scripts": {"test": "pest"}}'}, "composer test"),
+                           ({"Pipfile": "pytest = '*'\n", "tests/test_a.py": ""}, "pipenv run pytest")):
+            self.assertEqual(self.checks({"services/api/" + k: v for k, v in files.items()}), [("services/api", run)])
+        self.assertEqual(self.checks({"android/build.gradle": "", "android/app/build.gradle": "", "android/app/src/test/a": ""}),
+                         [("android", "gradle test")], "a module is tested from the top of its build")
+
     def test_two_languages_in_one_folder_keep_both_suites(self):
         profile = self.found({"composer.json": '{"scripts": {"test": "phpunit"}}', "package.json": '{"scripts": {"test": "vitest"}}',
                               "package-lock.json": "{}"})
         self.assertEqual([v["run"] for v in profile["verify"]], ["npm run test", "composer test"])
         self.assertEqual(profile["worktree_setup"], ["npm ci", "composer install"])
-        self.assertEqual(self.checks({"pyproject.toml": "[tool.pytest]\n", "package.json": '{"scripts": {"test": "jest"}}'}),
+        self.assertEqual(self.checks({"pyproject.toml": "[tool.pytest]\n", "package.json": '{"scripts": {"test": "jest"}}',
+                                      "tests/test_a.py": ""}),
                          [(".", "npm run test"), (".", "pytest")])
 
 

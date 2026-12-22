@@ -60,14 +60,13 @@ def defaults(scan):
     for group in scan.get("commands") or []:
         cmds = group["commands"]
         # One entry point per folder when the project has one; else lint, types, tests.
-        for key in ("verify", "check", "ci"):
-            if key in cmds:
-                verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
-                break
-        else:
-            for kind in ("lint", "typecheck", "type-check", "test"):
-                for key in [k for k in cmds if k.split(" ")[0] == kind]:
-                    verify.append({"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]})
+        entry = next((key for key in ("verify", "check", "ci") if key in cmds), None)
+        keys = [k for kind in ("lint", "typecheck", "type-check", "test") for k in cmds if k.split(" ")[0] == kind]
+        if entry:
+            # A script of package.json speaks for its own language; a Makefile for the whole folder.
+            others = [] if cmds[entry].startswith("make ") else [k for k in keys if " " in k]
+            keys = [entry] + others
+        verify += [{"name": "%s %s" % (group["folder"], key), "cwd": group["folder"], "run": cmds[key]} for key in keys]
     # What CI checks beyond the project files: test, check, lint and audit steps; builds,
     # packaging and anything that runs a built app are CI's own business.
     known = {(e["cwd"], plain_form(e["run"])) for e in verify}
