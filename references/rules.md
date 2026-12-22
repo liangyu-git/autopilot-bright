@@ -83,7 +83,7 @@ Every document and record lives in files, so the conversation never has to carry
   "commit the run folder" step; the pull request's text holds the plan and the decisions itself,
   with no links to those files. `task.py finish` keeps them on this machine for later feedback.
 - Hold no file contents, diffs or logs in the conversation longer than the step that needs them.
-  Show only the tail of long output (`| tail -40`). Heavy work (building a story, a review, a
+  Show only the tail of long output: write it to the run folder's `tmp/`, then `tail -40 <file>`. Heavy work (building a story, a review, a
   critique) runs in a subagent that returns a short summary.
 - **Waiting for a subagent.** Claude Code runs it in the background and wakes the session with its
   report. Start it, end the turn with one line saying who is at work, and take the next step when the
@@ -147,6 +147,9 @@ know is not invented:
 - Run every entry of the profile's `verify` in the task worktree: `cd <worktree>/<cwd>` on its
   own when `cwd` is not `.`, then `<run>` exactly as the profile has it.
   Read the output; a passing claim needs a passing run.
+- Never pipe a check, or put `;` or `||` behind it: the shell then reports the last command, and a
+  failure looks like a pass. When the output is long: `<run> > <run folder>/tmp/verify.log 2>&1` as one
+  command, then `tail -40 <run folder>/tmp/verify.log` as the next.
 - When `ci.command` is set, run it once on the final head. When `ci.wait_for_checks` is true,
   wait for the pull request's checks: `sh {scripts}/run checks.py <n>` in the worktree, started in
   the background (`run_in_background`), then end the turn: Claude is woken when it ends. Never use
