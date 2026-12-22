@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import load_profile, read_json, slug, write_json  # noqa: E402
 from messages import say  # noqa: E402
+from rehearse import split  # noqa: E402
 
 STOP_CAP = 40  # blocks per step before the gate lets go; a new stage or next step resets it
 WORKERS = ("subagent", "teammate", "workflow")  # they report back, and Claude is woken
@@ -73,8 +74,29 @@ def waits_for(task, profile):
     watcher never ends, and a session that rests beside one rests for good."""
     if task.get("type") in WORKERS:
         return True
-    checks = [v.get("run") for v in profile.get("verify") or []] + [(profile.get("ci") or {}).get("command"), "checks.py"]
-    return task.get("type") in ("shell", "monitor") and any(c and c in (task.get("command") or "") for c in checks)
+    command = task.get("command") or ""
+    if task.get("type") not in ("shell", "monitor") or not command:
+        return False
+    checks = [v.get("run") for v in profile.get("verify") or []] + [(profile.get("ci") or {}).get("command")]
+    parts = whole(command)
+    if any(re.fullmatch(r"sh .*/run['\"]? checks\.py\b.*", part) for part in parts):
+        return True
+    # Each command as a whole: `make` is not `make serve`, and a test that watches never ends.
+    return any(run and any(parts[n:n + len(whole(run))] == whole(run) for n in range(len(parts))) for run in checks)
+
+
+def whole(command):
+    """The single commands of a Bash input, without what stands before them and where their output goes."""
+    return [ways[-1] for ways in split(command) or [[command.strip()]]]
+
+
+def awaited(event):
+    """Whether something runs in the background that wakes the session when it ends."""
+    tasks = event.get("background_tasks") or []
+    if any(task.get("type") in WORKERS for task in tasks):
+        return True
+    profile = load_profile(event.get("cwd"), required=False) or {} if tasks else {}
+    return any(waits_for(task, profile) for task in tasks)
 
 
 def stop(event):
@@ -85,7 +107,7 @@ def stop(event):
         if profile is None:
             profile = load_profile(event.get("cwd"), required=False) or {}
             tasks = event.get("background_tasks") or []
-            if any(waits_for(task, profile) for task in tasks):
+            if awaited(event):
                 return
         goal = profile.get("goal") or {}
         if goal.get("enabled") is False:
@@ -183,7 +205,7 @@ def main():
         try:
             if handler is stop:
                 import flight  # only here: the other hooks stay quick
-                flight.rest(SESSION, not event.get("background_tasks"))
+                flight.rest(SESSION, lambda: awaited(event))
             handler(event)
         except (Exception, SystemExit):  # a broken hook must never trap the session
             pass

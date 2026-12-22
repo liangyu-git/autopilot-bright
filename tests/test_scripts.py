@@ -574,7 +574,7 @@ class FlightTest(unittest.TestCase):
 
     def test_a_session_at_rest_is_noted(self):
         self.t("new", "--slug", "q", "--mode", "quick", "--request", "Add")
-        for tasks, resting in (([], True), ([{"id": "1", "type": "shell"}], False), ([], True)):
+        for tasks, resting in (([], True), ([{"id": "1", "type": "subagent"}], False), ([{"id": "1", "type": "shell"}], True)):
             self.repo.script("hooks.py", "stop", stdin=json.dumps({"session_id": "s-1", "background_tasks": tasks}))
             self.assertEqual(json.loads(self.file.read_text())["resting"], resting)
 

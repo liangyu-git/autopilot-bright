@@ -9,7 +9,6 @@ import contextlib
 import os
 import re
 import time
-from pathlib import Path
 
 from common import TEAM, common_dir, load_profile, member, read_json, write_json
 from messages import plain
@@ -290,12 +289,14 @@ def drop(path, flight, slug):
         path.unlink()
 
 
-def rest(session, is_resting):
-    """The session stopped: with nothing in the background nobody wakes it, and the strip says so."""
+def rest(session, is_awaited):
+    """The session stopped: with nothing in the background that ends, nobody wakes it, and the strip says so.
+    `is_awaited` tells whether there is, and is asked only when the session has a flight."""
     def note():
         path = session_file(session)
         if not path or not path.is_file():
             return
+        is_resting = not is_awaited()
         with locked(path):
             flight = read_json(path)
             if flight and flight.get("resting", False) != is_resting:
