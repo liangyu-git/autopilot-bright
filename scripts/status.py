@@ -30,9 +30,9 @@ def worktrees(profile, root):
     for block in git("worktree", "list", "--porcelain", cwd=root).split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
         wt = Path(fields.get("worktree", ""))
-        if base.resolve() not in wt.parents:
+        if base.resolve() not in wt.parents or not wt.is_dir():
             continue
-        branch = current_branch(wt) if wt.is_dir() else ""
+        branch = current_branch(wt)
         runs = []
         run = run_of_branch(wt / profile.get("output_dir", ".autopilot") / "runs", branch)
         if run:

@@ -93,6 +93,13 @@ def stop(event):
             return
         data["blocks"] = data.get("blocks", 0) + 1
         write_json(marker, data)
+        if not Path(data.get("worktree") or "").is_dir():
+            print(json.dumps({"decision": "block", "reason": (
+                "The task worktree {worktree} of autopilot run `{slug}` is gone. When the run should go on: "
+                "`sh <plugin>/scripts/run task.py start {slug}` makes it again, as far as it was pushed or committed. "
+                "When it should not: `sh <plugin>/scripts/run task.py finish {slug}` ends it.").format(
+                    slug=data.get("slug"), worktree=data.get("worktree"))}))
+            return
         reason = (
             "autopilot run `{slug}` ({mode}) is not finished: it is at stage `{stage}`. "
             "Next: {next} Run folder: {run}. Keep going without asking the user. "

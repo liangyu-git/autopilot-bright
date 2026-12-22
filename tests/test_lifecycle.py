@@ -51,6 +51,87 @@ class LifeTestCase(RunTestCase):
         self.repo.git("push", "-q", "origin", branch, cwd=there)
 
 
+class FolderTest(LifeTestCase):
+    def test_the_folder_of_another_clone_is_not_taken(self):
+        path, _ = self.new()
+        other = Path(self.repo.tmp.name) / "other" / "app"
+        self.repo.git("clone", "-q", "-b", "main", str(self.repo.origin), str(other))
+        shutil.copytree(str(self.state), str(other / ".git/autopilot"),
+                        ignore=shutil.ignore_patterns("active", "flights"))
+        for args in (("start", "login"), ("finish", "login", "--force")):
+            said = self.refused("task.py", *args, cwd=other)
+            self.assertIn(str(path), said)
+            self.assertIn("worktree_dir", said)
+        self.assertTrue(path.exists())
+        self.assertTrue(self.marker())
+
+    def test_a_folder_that_is_no_worktree_is_refused_and_an_empty_one_used(self):
+        path = Path(self.repo.tmp.name) / "tasks/login"
+        path.mkdir(parents=True)
+        (path / "leftover.txt").write_text("x")
+        said = self.refused("task.py", "start", "login")
+        self.assertIn(str(path), said)
+        (path / "leftover.txt").unlink()
+        self.assertEqual(self.start("login")["resumed"], False)
+
+    def test_a_folder_deleted_by_hand_traps_nobody(self):
+        path, branch = self.new()
+        self.new("other")
+        shutil.rmtree(str(path))
+        self.assertIn("task.py finish login", self.hook())
+        self.assertEqual([t["slug"] for t in json.loads(self.repo.script("task.py", "list").stdout)], ["other"])
+        self.repo.script("status.py")
+        self.repo.script("task.py", "finish", "login")
+        self.assertNotIn("`login`", self.hook())
+        self.assertNotIn(str(path), self.repo.git("worktree", "list"))
+        path, _ = self.new("again")
+        shutil.rmtree(str(path))
+        self.assertTrue(self.start("again")["resumed"])
+        self.assertTrue(path.exists())
+
+    def test_records_stay_out_of_git_with_a_shared_profile_too(self):
+        profile = json.loads(self.repo.script("config.py", "show").stdout)
+        profile.pop("_scopes")
+        profile["commit_artifacts"] = False
+        there = Path(self.repo.tmp.name) / "mate"
+        profile["worktree_dir"] = str(there) + "-tasks"
+        self.repo.script("config.py", "write", "--scope", "shared", stdin=json.dumps(profile))
+        self.repo.git("add", ".autopilot/profile.json")
+        self.repo.git("commit", "-q", "-m", "chore: share the profile")
+        self.repo.git("push", "-q", "origin", "main")
+        self.repo.git("clone", "-q", "-b", "main", str(self.repo.origin), str(there))
+        path = json.loads(self.repo.script("task.py", "start", "login", cwd=there).stdout)["path"]
+        self.t("new", "--slug", "login", "--mode", "quick", "--request", "secret", cwd=path)
+        self.assertEqual(self.repo.git("status", "--porcelain", cwd=path), "")
+
+    def test_starts_side_by_side_share_a_moving_base(self):
+        for round_ in range(3):
+            self.mate("main", "base-%d.txt" % round_)
+            running = [subprocess.Popen([sys.executable, str(SCRIPTS / "task.py"), "start", "p%d-%d" % (round_, n)],
+                                        cwd=str(self.repo.root), env=self.repo.env, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.PIPE, universal_newlines=True) for n in range(5)]
+            for p in running:
+                said = p.communicate()[1]
+                self.assertEqual(p.returncode, 0, said)
+
+    def test_a_setup_cut_short_is_done_again(self):
+        source = self.repo.root / ".env"
+        source.write_text("A=1\n")
+        flag = Path(self.repo.tmp.name) / "fail"
+        flag.write_text("")
+        self.set('worktree_copy=[".env"]', "worktree_setup=" + json.dumps(["test ! -e %s && echo x >> %s.log" % (flag, flag)]))
+        started = self.start("login")
+        self.assertFalse(started["setup"][0]["ok"])
+        path = Path(started["path"])
+        (path / ".env").unlink()
+        flag.unlink()
+        again = self.start("login")
+        self.assertTrue(again["resumed"] and again["setup"][0]["ok"])
+        self.assertTrue((path / ".env").exists())
+        self.assertEqual(self.start("login")["setup"], [])
+        self.assertEqual(Path(str(flag) + ".log").read_text(), "x\n")
+
+
 OLD_GIT = """#!/bin/sh
 if [ "$1" = rev-parse ] && [ "$2" = --path-format=absolute ]; then
   echo "$2"; shift 2; exec "%s" rev-parse "$@"
