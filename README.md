@@ -1,174 +1,152 @@
+<div align="center">
+
+<img src=".claude-plugin/icon.png" width="96" alt="">
+
 # autopilot
 
-Hand Claude Code a change, an idea or a list of bugs, and walk away. A small named team plans
-it, builds it, reviews it and verifies it, and you come back to draft pull requests with every
-decision written down. You decide whether they merge.
+**Hand Claude Code an idea, a change or a list of bugs, and walk away.**<br>
+A small team plans, builds, reviews and tests it. You come back to a pull request, and you decide whether it merges.
 
-It learns your repository's own workflow when you install it, so it commits, branches, tests
-and opens pull requests the way your team already does. Then it rehearses every command a run
-will use against your repository's Claude Code hooks, so a run does not stop halfway to wait for
-a click.
+**English** · [繁體中文](docs/README.zh-Hant.md) · [简体中文](docs/README.zh-Hans.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md) · [Español](docs/README.es.md) · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md)
 
-One plugin, `autopilot` (its skills are `/autopilot:<name>`; the repository and marketplace are
-`autopilot-bright`), no other skills or frameworks to install. Needs git,
-[gh](https://cli.github.com) and [uv](https://docs.astral.sh/uv); `init` offers to install uv, and uv
-brings Python when the machine has none.
+<img src="docs/demo/en.svg" width="702" alt="Demo: a request is typed, a plane flies past three stops above the status line, and a tested pull request is waiting at the end.">
+
+</div>
+
+## What you get
+
+| You type | You come back to |
+|---|---|
+| `/autopilot:quick <change>` | One change as one pull request, reviewed and tested. |
+| `/autopilot:full <idea>` | An idea, planned and built story by story, in one pull request. |
+| `/autopilot:fix <bugs>` | One pull request per bug, each with its cause and a test that failed before the fix. |
+
+- **It works the way your repository works**: your commit format, branch names, tests and CI.
+- **It asks nothing on the way.** The team decides, and the pull request lists every decision, starting with the ones worth a look.
+- **It merges only when you say so, and never deploys or spends money.** It never touches the files you have open.
 
 ## Install
+
+You need [Claude Code](https://code.claude.com/docs), git and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. In Claude Code, type:
 
 ```
 /plugin marketplace add liangyu-git/autopilot-bright
 /plugin install autopilot@autopilot-bright
 ```
 
-Then start Claude in the folder of the project it should work on, and set it up once:
+Then set it up once in each project. In a terminal:
 
 ```
 cd <your project>
 claude
+```
+
+And in Claude Code:
+
+```
 /autopilot:init
 ```
 
-It tells you what it is going to do, asks, checks, and ends with your first command ready to paste.
-Every project is set up once, by you: a run in a project without a setup stops and says so.
+It reads how the project works, asks one screen of questions (every recommended answer is fine), checks your machine, and ends with a first command to paste. If [uv](https://docs.astral.sh/uv), which runs its scripts, is missing, it offers to install it.
 
-`init` scans the repository and shows what it found. In the common case you answer one screen
-of four questions, each with a recommended answer:
+## Your first flight
 
-1. use the detected settings as shown, or review them;
-2. the branch names autopilot uses (for example `dev/{user}/autopilot-{slug}`);
-3. the default team, or your own names;
-4. whether to add the narrow permission rules that let runs go without prompts.
+Pick something small and real:
 
-Then it checks the machine and offers to fix what is missing: the commit email, a GitHub account
-that can write here (for this project only, or the whole machine), a tool your tests need. It ends when runs can go, or says what is left.
+```
+/autopilot:quick show a message when the search finds nothing
+```
 
-Things change later. Every run first checks, in a few seconds, what it depends on. When a run
-cannot work (no network, the base branch is gone), it says why and how to fix it before it makes
-anything. When something only looks different since `init` (another commit email, a new hook,
-new test commands), it tells you once and carries on.
+This starts a run. Within about half a minute a plane appears above your status line. Now you can leave. Just keep the computer awake (on a Mac: `caffeinate -i` in another terminal).
 
 ## Use
 
-| Command | What you get |
+**One change.** A screen tweak, a new field, a small feature:
+
+```
+/autopilot:quick add a "copy link" button to the share dialog
+```
+
+**An idea.** It writes a short plan, splits it into stories (small pieces that can each be built and tested), then builds, reviews and tests them one by one:
+
+```
+/autopilot:full let people export, import and share their notes
+```
+
+**Bugs.** Issue numbers or links, a label, a file with a list, or your own words. Run it again later: it picks up new bugs and answers the review comments:
+
+```
+/autopilot:fix #12 #15
+/autopilot:fix label:bug
+```
+
+**Change your mind.** Give feedback on a pull request that `full` opened, and it goes on there:
+
+```
+/autopilot:full PR #12: export to CSV as well
+```
+
+**Check and maintain.**
+
+| Command | What it does |
 |---|---|
-| `/autopilot:quick <change>` | One change (a screen tweak, a new field, a small feature) as one reviewed, verified draft pull request. |
-| `/autopilot:full <idea>` | A PRD with a critique, UX and technical design, epics and stories, every story built and reviewed, one pull request. Send feedback later and it runs change mode on the same pull request. |
-| `/autopilot:fix <bugs>` | One pull request per bug, each with a failing test first and its root cause. Bugs can be issue links, a label, a pull request that adds bug documents, a Markdown list, or words. Run it again to pick up new bugs and answer review comments. |
-| `/autopilot:status` | The profile, the team, every task in progress and its stage, open autopilot pull requests. |
-| `/autopilot:doctor` | Checks that runs can go unattended here, and how to fix what cannot. |
-| `/autopilot:update` | Brings the profile up to date after a plugin update. |
+| `/autopilot:status` | Shows the runs, how far each one is, and the open pull requests. |
+| `/autopilot:doctor` | Checks that runs can work here without you, and tells you how to fix what is in the way. |
+| `/autopilot:init` | Lets you change your setup answers. |
 
-## The flight strip
+## The plane
 
-While a run is open, one row above your own status line shows where it is:
+One row above your own status line, only while a run is open:
 
 ```
-🛫 ━━━━● export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ import ────○ share ────🏁  1/3 stops  🔔 2 for you to confirm
+🛫 ━━━━● export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ import ────○ share ────🏁  1/3 stops  🔔 2 for you to confirm
 ```
 
-- **A stop is a story** (a bug, in `fix`); one change without stories is a direct flight. The
-  plane passes a stop only when the work is done; in between it only creeps on, because nobody
-  knows how long a story takes.
-- **Turbulence**: a check failed and is being fixed. **Holding**: waiting for CI, with the time.
-  **✕ (skipped)**: a part that needs something from you; the run flew on and the report says what
-  to send. **🔔**: decisions the team made that you should look at; nothing waits for them.
-- **Paused**: you interrupted it or an error ended the turn; it says what to type to go on.
-- The line that animates while Claude works names who is at it: `💻 Jack · building · import…`.
-- **Stop a run**: Esc, then write "stop the run". Giving the request again picks it up.
-- **It waits for you.** After landing it stays until you have seen it and sent a message. When
-  the window was in the background, the applause waits too.
-- It never changes your `statusLine` setting, gives way when your own lines fill the space, fits
-  any width, and speaks English and Chinese (any other language gets English).
-- Turn it off with `"flight": {"enabled": false}` in the profile; `"motion": false` keeps it
-  still. It needs a terminal and a Claude Code with plugin modules (seen working on 2.1.354).
+| You see | It means |
+|---|---|
+| `●` `○` | A stop is a story (with `fix`, a bug): done, or still ahead. |
+| turbulence | A check failed and is being fixed. |
+| holding | The pull request is open and waits for CI. |
+| `✕` (skipped) | This part needs something from you. The rest flew on, and the report says what it needs from you. |
+| `🔔` | Decisions the team made and you may want to confirm. The run does not wait for them. |
+| paused | You interrupted it, or an error did. Type `continue`. |
 
-## The team
+The plane speaks English and Chinese; reports and messages come in the language you write in. To turn it off: `/autopilot:init turn off the plane`.
 
-| Role | Default | Owns |
-|---|---|---|
-| Captain | 🛫 Bright | The run: stages, state, the pull request, the report |
-| Product manager | 🧭 Nora | The PRD and scope |
-| Product advisor | 🦉 Hugo | A critique of each PRD against the product as it exists; decides nothing |
-| Product owner | 📋 Iris | Epics, stories, acceptance criteria, replanning |
-| UX designer | 🎨 Mia | Screens, states, interaction, copy |
-| Architect | 📐 Vivianne | Technical design, APIs, data, shared code |
-| Developer | 💻 Jack | Each story and its tests |
-| Reviewer | 🔍 Charlie | An independent review of every change |
-| QA | 🐞 Sam | Reproducing bugs, root causes, proving fixes |
+## Coming back, stopping, going on
 
-Rename any of them at `init`. Icons are single emoji that every terminal draws two columns
-wide; `icons: ascii` shows `[Name]` instead.
+- **When you come back**, the report starts with what you need to do, often only one thing: decide on the merge.
+- **To stop a run**, press Esc and write `stop the run`. Give the same request again to go on where it stopped.
+- **After an interruption**, write `continue`. In a new terminal, start with `claude --continue` in the same folder.
 
-When a step would ask you something, the role that owns that kind of decision decides instead,
-and the decision goes into the run's decisions log. The pull request lists every decision, the
-ones a person should confirm first.
+## When something is wrong
 
-## What it will never do
+| What happens | What to do |
+|---|---|
+| It says this project is not set up | `/autopilot:init`, then your request again |
+| It stops and asks for permission | `/autopilot:doctor` |
+| It cannot open a pull request | `gh auth login`, with an account that can write to the repository |
+| No plane, but the run goes on | Update Claude Code, then start it in a terminal, in the project's own folder |
+| Anything else | `/autopilot:doctor`, then [open an issue](https://github.com/liangyu-git/autopilot-bright/issues) |
 
-- Merge, deploy, or push to your base branch. Pull requests open as drafts.
-- Spend money: no API keys, no metered calls, no real paid jobs.
-- Guess an API it has no source for. It skips that part and says so.
-- Change your repository's hooks or shared settings, or bypass a guard.
-- Touch your own checkout: every task has its own git worktree, removed when the pull request
-  is verified.
+## Update and remove
 
-## Where things live
-
-| What | Where | In git? |
-|---|---|---|
-| Your answers (the profile) | `.git/autopilot/profile.json`, or `.autopilot/profile.json` to share with your team | only the shared one |
-| A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | yes, in the pull request; in a public repository no: `.git/autopilot/runs/` keeps them (`commit_artifacts`) |
-| Task worktrees | `~/<repo>-autopilot/<slug>` | no |
-| Permission rules and the token saver from `init` | `.claude/settings.local.json` | no |
-| Open runs (for the keep-going and compaction hooks) | `.git/autopilot/active/` | no |
-| What the flight strip shows | `.git/autopilot/flights/` | no |
-
-## How a run stays unattended
-
-- Commands are written so a repository guard can see they are safe: pushes name their
-  destination (`git push -q -u origin HEAD:<task branch>`), API reads are literal, pull request
-  bodies come from files.
-- `init` and `doctor` run every command form through your repository's PreToolUse hooks and
-  report the ones that would stop a run (`scripts/rehearse.py`).
-- Optional allow rules cover only reads, commits, pushes to autopilot's own branches, pull
-  request commands, the plugin's scripts and your verify commands. Nothing that merges or deletes.
-
-## Staying on track, spending fewer tokens
-
-- **Keep going until done.** Like Claude Code's `/goal`, the plugin's Stop hook keeps the
-  session that conducts a run working until the run is finished or hits a hard stop. It checks a
-  file, not a model, so it costs no extra tokens. It only watches the session that works on the
-  run (go on in another one, and that one takes the run over), gives up after `goal.max_continues` blocks without progress, and lets the session rest
-  while a background command such as CI is running.
-- **Checkpoint every stage.** Each stage ends with its documents committed and the next step
-  written into the run's state. Compaction can happen at any moment without losing anything:
-  afterwards, and after `claude --continue`, the plugin tells the session which run, stage and next
-  step it was on.
-- **Compact early.** `init` sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50` in your local settings
-  (turn it off with `token_saver.compact_at_percent: 0`), so long runs carry half the context.
-  Claude Code does not let a plugin run `/compact` itself; compacting earlier is the documented
-  way.
-- **Heavy work in subagents.** Each story's build, each review and each critique runs in a
-  subagent that returns a short summary, so the conductor's context stays small.
-- **No terminal at all:** `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/autopilot:full <idea>" --permission-mode auto`.
-  The setting lets Claude Code wait for a subagent that builds longer than ten minutes.
-
-## Develop
+In a terminal:
 
 ```
-python3 -m unittest discover -s tests -v
-claude plugin validate .
-claude plugin test .
+claude plugin marketplace update autopilot-bright
+claude plugin update autopilot@autopilot-bright
 ```
 
-## Acknowledgements
+Start Claude Code again, then type `/autopilot:update` in each project. To remove it:
 
-The way the team splits planning into PRD, design, epics and stories is inspired by the
-[BMad Method](https://github.com/bmad-code-org/BMAD-METHOD). autopilot is an
-independent project, not affiliated with or endorsed by BMad Code, LLC, and contains none of its
-code.
+```
+claude plugin uninstall autopilot@autopilot-bright
+```
 
-## License
+## More
 
-MIT
+- [How it works](docs/reference.md): the team, where things are kept, every setting, how runs stay unattended and spend fewer tokens.
+- [Work on autopilot itself](docs/reference.md#develop).
+
+MIT license. The way the team splits planning into documents and stories is inspired by the [BMad Method](https://github.com/bmad-code-org/BMAD-METHOD); autopilot is an independent project, not affiliated with it.
