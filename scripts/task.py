@@ -7,16 +7,17 @@
     sh run task.py list
     sh run task.py path <slug>
 
-start makes <worktree_dir>/<slug> on a new branch from origin/<base> (or on the branch when it
-already exists, to resume; a merged one is refused and a free name given), copies the profile's
-untracked files (worktree_copy, e.g. .env) and runs its worktree_setup commands there. It prints
-JSON with the path, the branch and the user's own checkout. finish is called from that checkout: it
+start makes <worktree_dir>/<slug> on a new branch from origin/<base>, or on the branch when it
+already exists, to resume with the base its run was made for (a merged one is refused and a free
+name given). It copies the profile's untracked files (worktree_copy, e.g. .env) and runs its
+worktree_setup commands there, and prints JSON with the path, the branch, the base and the user's own checkout. finish is called from that checkout: it
 never removes the folder the shell stands in, and refuses a worktree with uncommitted or unpushed
 work unless --force. rebase stops at a conflict and leaves it to be solved; the same command goes on
 after that. A folder that is not a worktree of this clone is never touched.
 """
 
 import argparse
+import json
 import re
 import shlex
 import shutil
@@ -250,10 +251,27 @@ def add_worktree(root, path, branch, base):
     return bool(local)
 
 
+def base_of_run(root, profile, name, branch, path):
+    """The base the run was made for: a fix of a pull request's bugs goes to that pull request's base."""
+    for records in run_folders(profile, root, path, name):
+        base = (read_json(records / "run.json") or {}).get("base")
+        if base:
+            return base
+    local = "refs/heads/" + branch
+    if not git("rev-parse", "--verify", "-q", local, cwd=root, check=False):
+        git("fetch", "-q", "origin", "+%s:refs/remotes/origin/%s" % (local, branch), cwd=root, check=False)
+        local = "refs/remotes/origin/" + branch
+    try:
+        return json.loads(git("show", "%s:%s/run.json" % (local, records_path(profile, name)), cwd=root, check=False)).get("base")
+    except (ValueError, AttributeError):
+        return None
+
+
 def cmd_start(a, profile, root):
-    base = a.base or profile.get("base_branch") or "main"
     branch = a.branch or branch_name(profile, a.slug, a.kind, a.id)
     path = worktree_dir(profile, root) / a.slug
+    a.base = a.base or base_of_run(root, profile, a.slug, branch, path)
+    base = a.base or profile.get("base_branch") or "main"
     refuse_foreign(path, root)
     from doctor import preflight
     stop, know = preflight(root, dict(profile, base_branch=base), a.language)
