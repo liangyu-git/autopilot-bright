@@ -5,7 +5,7 @@ import unittest
 
 from helpers import CONVENTIONAL, Repo
 
-import config
+import hooks
 
 
 class ProfileCase(unittest.TestCase):
@@ -98,6 +98,11 @@ class TeamProfileTest(ProfileCase):
         self.assertEqual(self.read(self.shared)["icons"], "emoji")
         self.assertEqual(self.get("icons"), "ascii")
         self.assertEqual(self.get("pr.draft"), "false")
+
+    def test_the_stop_hook_follows_the_team_where_the_machine_says_nothing(self):
+        self.write("--from", "profile", "--scope", "shared", goal__enabled=False)
+        self.assertNotIn("goal", self.read(self.local))
+        self.assertFalse(hooks.profile_goal(self.repo.root)["enabled"])
 
     def test_new_answers_for_the_team_are_not_hidden_by_old_ones(self):
         self.shared.unlink()
