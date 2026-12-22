@@ -2,7 +2,7 @@
 
     sh run hooks.py stop           Stop: keep the session that conducts a run going until it
                                     is done or stopped (the way /goal does, without a model call)
-    sh run hooks.py where          SessionStart (compact, resume): tell the session where its run was
+    sh run hooks.py where          SessionStart (compact, resume, fork): tell the session where its run was
     sh run hooks.py pre-compact    PreCompact: say what the summary must keep
     sh run hooks.py told           PostToolUse (task.py start): show the user what start found;
                                     Claude, when only asked to, kept it for the final report
@@ -13,15 +13,17 @@ on its own error.
 """
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import read_json, write_json  # noqa: E402
+from common import load_profile, read_json, slug, write_json  # noqa: E402
 from messages import say  # noqa: E402
 
-STOP_CAP = 40  # blocks per stage before the gate lets go; a stage change resets it
+STOP_CAP = 40  # blocks per step before the gate lets go; a new stage or next step resets it
+WORKERS = ("subagent", "teammate", "workflow")  # they report back, and Claude is woken
 
 
 def git_common_dir(cwd):
@@ -53,11 +55,11 @@ def started_here(marker, data, transcript):
         return True
     if data.get("session") or not transcript:
         return False
-    needle = "--slug %s " % data.get("slug")
     try:
         with open(transcript, encoding="utf-8", errors="replace") as f:
             for line in f:
-                if "tickets.py new" in line and needle in line.lower():
+                named = re.search(r"tickets\.py new .*?--slug (\S+)", line)
+                if named and slug(named.group(1)) == data.get("slug"):
                     data["session"] = SESSION
                     write_json(marker, data)
                     return True
@@ -66,31 +68,31 @@ def started_here(marker, data, transcript):
     return False
 
 
-def profile_goal(worktree):
-    """The profile's goal settings: {"enabled": bool, "max_continues": int}."""
-    common = git_common_dir(worktree)
-    for path in ((common / "autopilot" / "profile.json") if common else None,
-                 Path(worktree) / ".autopilot" / "profile.json"):
-        if path and path.is_file():
-            try:
-                return json.loads(path.read_text(encoding="utf-8")).get("goal") or {}
-            except ValueError:
-                pass
-    return {}
+def waits_for(task, profile):
+    """Whether the run goes on when this background task ends: somebody at work, CI, a check. A server or a
+    watcher never ends, and a session that rests beside one rests for good."""
+    if task.get("type") in WORKERS:
+        return True
+    checks = [v.get("run") for v in profile.get("verify") or []] + [(profile.get("ci") or {}).get("command"), "checks.py"]
+    return task.get("type") in ("shell", "monitor") and any(c and c in (task.get("command") or "") for c in checks)
 
 
 def stop(event):
-    if event.get("background_tasks"):
-        return  # CI or a build is still running: Claude is woken when it ends
+    profile = None
     for marker, data in markers(event.get("cwd")):
         if not started_here(marker, data, event.get("transcript_path")):
             continue
-        goal = profile_goal(data.get("worktree", ""))
+        if profile is None:
+            profile = load_profile(event.get("cwd"), required=False) or {}
+            tasks = event.get("background_tasks") or []
+            if any(waits_for(task, profile) for task in tasks):
+                return
+        goal = profile.get("goal") or {}
         if goal.get("enabled") is False:
             return
         cap = int(goal.get("max_continues") or STOP_CAP)
         if data.get("blocks", 0) >= cap:
-            return
+            continue  # stuck: let go of this one, not of the session's other runs
         data["blocks"] = data.get("blocks", 0) + 1
         write_json(marker, data)
         if not Path(data.get("worktree") or "").is_dir():
@@ -109,6 +111,10 @@ def stop(event):
             "`sh <plugin>/scripts/run tickets.py stage stopped --stdin` and a line `note: <why>` (a quoted heredoc) "
             "(in the task worktree {worktree}), then report."
         ).format(**{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")})
+        if tasks:
+            reason += (" Still running in the background: %s. That is nothing the run can wait for: stop what you started "
+                       "yourself and need no longer (a dev server after its screenshots)." % "; ".join(
+                           str(t.get("command") or t.get("description") or t.get("type"))[:200] for t in tasks))
         print(json.dumps({"decision": "block", "reason": reason}))
         return
 
@@ -117,6 +123,12 @@ def where(event):
     lines = []
     for marker, data in markers(event.get("cwd")):
         if data.get("session") != SESSION:
+            if event.get("source") == "fork" and mentions(event.get("transcript_path"), data.get("worktree")):
+                lines.append(
+                    "This conversation was forked from one that conducts autopilot run `{slug}`, and that one may still be "
+                    "working on it. Leave the run, its task worktree {worktree} and its records alone, unless the user asks "
+                    "for the run to go on here: then `sh <plugin>/scripts/run task.py start {slug}` takes it over."
+                    .format(slug=data.get("slug"), worktree=data.get("worktree")))
             continue
         lines.append(
             "You are conducting autopilot run `{slug}` ({mode}), stage `{stage}`. Next: {next} "
@@ -127,6 +139,14 @@ def where(event):
     if lines:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                                  "additionalContext": "\n".join(lines)[:9000]}}))
+
+
+def mentions(transcript, text):
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            return bool(text) and any(json.dumps(text)[1:-1] in line or text in line for line in f)
+    except (OSError, TypeError):
+        return False
 
 
 def pre_compact(event):
@@ -162,7 +182,7 @@ def main():
     if handler and SESSION:
         try:
             handler(event)
-        except Exception:  # a broken hook must never trap the session
+        except (Exception, SystemExit):  # a broken hook must never trap the session
             pass
 
 
