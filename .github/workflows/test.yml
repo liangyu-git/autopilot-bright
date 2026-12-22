@@ -30,3 +30,4 @@ jobs:
       - run: npm install -g @anthropic-ai/claude-code@2.1.354
       - run: claude plugin validate .
       - run: claude plugin test .
+      - run: node docs/demo/make.mjs --check
