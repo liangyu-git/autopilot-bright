@@ -85,11 +85,13 @@ def github_check(root):
 
 def snapshot(root):
     """What a run depends on and a person may change without thinking of autopilot."""
-    from rehearse import bash_hooks
+    from rehearse import bash_hooks, permissions
     from scan import ci_run_steps, commands
     from status import plugin_version
     hooks = [[h["command"], h["args"], h["if"], h["onFailure"]] for h in bash_hooks(root)]
     bodies = [p.read_bytes() for p in sorted((root / ".claude/hooks").glob("*")) if p.is_file()]
+    rules = permissions(root)
+    hooks.append([rules["deny"], rules["ask"]])
     digest = hashlib.sha256(json.dumps(hooks).encode() + b"".join(bodies)).hexdigest()
     checks_found = [commands(root)[0], ci_run_steps(root)]
     # Another version of the plugin may read the same repository in another way.

@@ -233,23 +233,39 @@ def problems(p):
     return out
 
 
+def branch_prefixes(p):
+    """What the names of autopilot's own branches start with."""
+    out = []
+    for key, kind in (("branch_template", "feat"), ("fix_branch_template", "fix")):
+        name = (p.get(key) or "").replace("{user}", p.get("user") or "me").replace("{type}", kind)
+        prefix = re.split(r"\{(?:slug|id)\}", name)[0]
+        if prefix and prefix not in out:
+            out.append(prefix)
+    return out
+
+
+def check_rules(run):
+    """An allow rule for each command in a check: Claude Code looks at them one by one. What removes
+    files is left to a person."""
+    from rehearse import split
+    ways = split(run)
+    parts = [run] if ways is None else [part for one in ways for part in one]
+    return ["Bash(%s:*)" % part for part in parts if not re.match(r"(cd|rm|rmdir|mv|sudo)\s", part)]
+
+
 def permission_rules(p, plugin_scripts):
     """The narrowest rules that let a run go without a click: the task worktrees as a working
     folder, reads, commits, pushes to the task branches only, the pull request commands, the
     plugin's own scripts and the profile's verify commands. Nothing that merges or throws work away:
     no stash (every worktree of the clone shares one), no restore, and no `gh api`, whose pattern would
     also match a call that writes."""
-    user = p.get("user") or "me"
-    prefixes = []
-    for key in ("branch_template", "fix_branch_template"):
-        tpl = (p.get(key) or "").replace("{user}", user)
-        prefix = re.split(r"\{(slug|id|type)\}", tpl)[0]
-        if prefix and prefix not in prefixes:
-            prefixes.append(prefix)
     allow = ["Bash(git %s:*)" % c for c in (
         "status", "diff", "log", "show", "fetch", "rev-parse", "branch --show-current",
-        "worktree list", "add", "commit", "rebase", "ls-remote", "check-ref-format")]
-    for prefix in prefixes:
+        "worktree list", "add", "commit", "ls-remote", "check-ref-format")]
+    base = p.get("base_branch") or "main"
+    # Not every rebase: --exec runs any command.
+    allow += ["Bash(git rebase %s)" % form for form in ("-q origin/" + base, "origin/" + base, "--continue", "--abort")]
+    for prefix in branch_prefixes(p):
         for form in ("git push -q -u origin HEAD:", "git push -q origin HEAD:",
                      "git push -q --force-with-lease origin HEAD:"):
             # "*" and not ":*": the latter only matches at a word boundary, never inside a name.
@@ -262,18 +278,41 @@ def permission_rules(p, plugin_scripts):
     allow.append("Read(/%s/**)" % scripts.rsplit("/", 1)[0])  # the rules and templates
     for group in p.get("verify") or []:
         if group.get("run"):
-            allow.append("Bash(%s:*)" % group["run"])
+            allow += [rule for rule in check_rules(group["run"]) if rule not in allow]
     if (p.get("ci") or {}).get("command"):
-        allow.append("Bash(%s:*)" % p["ci"]["command"])
+        allow += [rule for rule in check_rules(p["ci"]["command"]) if rule not in allow]
     folder = str(Path(p.get("worktree_dir") or "~/autopilot-worktrees").expanduser())
     allow.append("Edit(/%s/**)" % folder)  # "//" starts an absolute path; covers new files too
     env = {}
     pct = (p.get("token_saver") or {}).get("compact_at_percent", 0)
     if pct:
         env[SAVER] = str(pct)
-    # A push that also names the base branch asks, whatever the rules above allow.
-    ask = ["Bash(git push *:%s*)" % (p.get("base_branch") or "main")]
+    # A push that also names the base branch, has anything after its target or forces one asks,
+    # whatever the rules above allow.
+    ask = ["Bash(git push *:%s*)" % base, "Bash(git push * HEAD:* *)", "Bash(git push * +*)"]
     return {"additionalDirectories": [folder], "allow": allow, "ask": ask, "env": env}
+
+
+SAVER = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
+# What releases up to 0.3.2 gave and is not wanted any more: they kept no record of it.
+EARLIER = {"allow": ["Bash(git rebase:*)", "Bash(git stash:*)", "Bash(git restore:*)"], "env": {SAVER: "50"}}
+
+
+def record_of(root):
+    """Where --apply keeps what it added, so that it takes back its own and nothing a person wrote."""
+    return common_dir(root) / "autopilot" / "permissions.json"
+
+
+def given(root, settings):
+    """What --apply added: by its record, or before there was one, where the settings hold a rule of ours."""
+    record = record_of(root)
+    if record.is_file():
+        try:
+            return json.loads(record.read_text(encoding="utf-8"))
+        except ValueError:
+            return {}
+    allow = (settings.get("permissions") or {}).get("allow") or []
+    return dict(EARLIER) if any(re.search(r"/scripts/run \*\)$", rule) for rule in allow) else {}
 
 
 def apply_permissions(rules, root):
@@ -285,45 +324,43 @@ def apply_permissions(rules, root):
         except ValueError as e:
             raise SystemExit("%s is not valid JSON (%s); nothing was changed. Fix the file (JSON "
                              "takes no comments or trailing commas), then run this again" % (path, e))
-    perms = data.setdefault("permissions", {})
+    perms = data["permissions"] = data.get("permissions") or {}
+    ours = given(root, data)
     added = 0
-    # Rules of releases before 0.2.5, which never matched, and two of 0.3.2 that could drop work.
-    perms["allow"] = [r for r in perms.get("allow", [])
-                      if not re.match(r"Bash\((python3 \S*/scripts/|git push -q .*HEAD:\S+|git (stash|restore)):\*\)$", r)]
+    # Rules of releases before 0.2.5, which never matched.
+    perms["allow"] = [r for r in perms.get("allow") or []
+                      if not re.match(r"Bash\((python3 \S*/scripts/|git push -q .*HEAD:\S+):\*\)$", r)]
     for key in ("additionalDirectories", "allow", "ask"):
-        current = perms.setdefault(key, [])
+        # What this added earlier and no longer wants goes; what was there before stays.
+        mine = [rule for rule in ours.get(key) or [] if rule in rules[key]]
+        current = perms[key] = [rule for rule in perms.get(key) or [] if rule in rules[key] or rule not in (ours.get(key) or [])]
         for rule in rules[key]:
             if rule not in current:
                 current.append(rule)
+                mine += [rule] if rule not in mine else []
                 added += 1
+        ours[key] = mine
     for key, value in rules.get("env", {}).items():
         if (data.setdefault("env", {})).get(key) != value:
             data["env"][key] = value
             added += 1
-        note = saver_note(root)
-        note.parent.mkdir(parents=True, exist_ok=True)
-        note.write_text(value + "\n", encoding="utf-8")
+    ours["env"] = rules.get("env", {})
     # Claude Code drops a working folder that does not exist when a session starts.
     for folder in rules["additionalDirectories"]:
         Path(folder).mkdir(parents=True, exist_ok=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    # Personal permissions never go into the repository.
-    ignored = subprocess.run(["git", "check-ignore", "-q", str(path)], cwd=root).returncode == 0
+    record = record_of(root)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps(ours, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # Personal permissions never go into the repository. A file that is tracked is never "ignored".
+    ignored = subprocess.run(["git", "check-ignore", "-q", "--no-index", str(path)], cwd=root).returncode == 0
     if not ignored:
         exclude = common_dir(root) / "info" / "exclude"
         exclude.parent.mkdir(parents=True, exist_ok=True)
         with open(exclude, "a", encoding="utf-8") as f:
             f.write("\n/.claude/settings.local.json\n")
     return path, added
-
-
-SAVER = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
-
-
-def saver_note(root):
-    """The value autopilot gave the token saver's variable, so that it takes back its own and no other."""
-    return common_dir(root) / "autopilot" / "token-saver"
 
 
 def drop_saver(profile, root):
@@ -335,14 +372,10 @@ def drop_saver(profile, root):
         data = json.loads(path.read_text(encoding="utf-8").strip() or "{}")
     except ValueError:
         return  # permissions --apply says what is wrong with it
-    note = saver_note(root)
-    # Releases up to 0.3.2 kept no note, and 50 was what they set unless told otherwise.
-    ours = note.read_text(encoding="utf-8").strip() if note.is_file() else "50"
-    if (data.get("env") or {}).get(SAVER) == ours:
+    ours = given(root, data).get("env") or {}
+    if SAVER in ours and (data.get("env") or {}).get(SAVER) == ours[SAVER]:
         del data["env"][SAVER]
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    if note.is_file():
-        note.unlink()
 
 
 def exclude_runs(profile, root):
@@ -492,6 +525,7 @@ def main():
         profile = load_profile(required=args.apply) or from_scan()
         rules = permission_rules(profile, str(Path(__file__).resolve().parent))
         if args.apply:
+            drop_saver(profile, main_root())
             path, added = apply_permissions(rules, main_root())
             print("added %d rule(s) to %s" % (added, path))
         else:
