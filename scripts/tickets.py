@@ -34,16 +34,16 @@ to that session. Stages done and stopped remove the marker.
 
 import argparse
 import datetime
-import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flight  # noqa: E402
-from common import (TEAM, common_dir, current_branch, emit, load_profile, member, repo_root,  # noqa: E402
-                    run_of_branch, slug)
+from common import (TEAM, common_dir, current_branch, emit, load_profile, member, read_json,  # noqa: E402
+                    repo_root, run_of_branch, slug, write_json)
 
 STATUSES = ("draft", "ready", "in-progress", "review", "done", "blocked", "skipped")
 STAGES = ("setup", "prd", "design", "plan", "api-gate", "build", "review", "verify", "pr", "ci", "done",
@@ -77,20 +77,24 @@ def run_dir(name):
 def working_on(name):
     """The run a command changes; looking at one (show, next) takes nothing over."""
     path = run_dir(name)
+    marker = marker_path(path.name)
+    if marker.is_file() and read_json(marker) is None:
+        update_marker(load(path), path)  # damaged: the run's own record knows it all
     take_over(path.name)
     return path
 
 
 def load(path):
-    with open(path / "run.json", encoding="utf-8") as f:
-        return json.load(f)
+    state = read_json(path / "run.json")
+    if state is None:
+        raise SystemExit("the record %s is damaged. Bring back the last one that was committed: git -C %s checkout "
+                         "HEAD -- run.json" % (path / "run.json", shlex.quote(str(path))))
+    return state
 
 
 def save(path, state):
     state["updated_at"] = now()
-    with open(path / "run.json", "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    write_json(path / "run.json", state)
 
 
 def marker_path(name):
@@ -104,32 +108,29 @@ def update_marker(state, path):
         if marker.exists():
             marker.unlink()
         return
-    data = {}
-    if marker.is_file():
-        data = json.loads(marker.read_text(encoding="utf-8"))
+    data = read_json(marker) or {}
     if data.get("stage") != state["stage"]:
         data["blocks"] = 0  # progress: the stop gate starts counting again
     data.update({"slug": state["slug"], "mode": state["mode"], "stage": state["stage"],
-                 "next": state.get("next", ""), "run": str(path), "worktree": str(repo_root()),
+                 "next": state.get("next", ""), "run": str(path), "worktree": str(repo_root(path)),
                  "updated_at": now()})
     data.setdefault("session", None)
     data.setdefault("blocks", 0)
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json(marker, data)
     take_over(state["slug"])
 
 
 def take_over(name):
     """The session that works on an open run conducts it from now on, whoever did before."""
     marker, session = marker_path(name), os.environ.get("CLAUDE_CODE_SESSION_ID")
-    if not session or not marker.is_file():
+    data = read_json(marker)
+    if not session or data is None:
         return
-    data = json.loads(marker.read_text(encoding="utf-8"))
     before = data.get("session")
     if before == session:
         return
     data.update(session=session, blocks=0)
-    marker.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_json(marker, data)
     if before:
         flight.adopt(before, name)
 
@@ -138,7 +139,7 @@ def end(name):
     """Its folder is gone: a run that nobody ended is over, for the Stop hook and the strip too."""
     marker = marker_path(name)
     if marker.is_file():
-        data = json.loads(marker.read_text(encoding="utf-8"))
+        data = read_json(marker) or {}
         marker.unlink()
         flight.leave(data.get("session"), name)
 
@@ -327,7 +328,9 @@ def cmd_show(a):
 def cmd_runs(a):
     out = []
     for f in sorted(runs_dir().glob("*/run.json")):
-        s = json.loads(f.read_text(encoding="utf-8"))
+        s = read_json(f)
+        if s is None:
+            continue
         out.append({k: s.get(k) for k in ("slug", "mode", "stage", "branch", "pr", "updated_at")})
     emit(out)
 

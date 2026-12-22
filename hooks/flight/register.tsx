@@ -116,9 +116,11 @@ export const register: Register = on => {
     clear()
     if (!e.isInteractive || e.surface !== 'terminal') return started
     try {
-      const git = await $.process.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'])
+      const git = await $.process.run(['git', 'rev-parse', '--git-common-dir'])
       if (git.exitCode === 0) {
-        folder = `${git.stdout.trim()}/autopilot/flights`
+        // Relative to the session's folder, or absolute in a worktree.
+        const own = git.stdout.trim()
+        folder = `${/^([\\/]|[A-Za-z]:)/.test(own) ? own : `${await $.session.cwd()}/${own}`}/autopilot/flights`
         const motion = (await $.config.list()).find(row => /reduce.*motion/i.test(row.key))
         isStill = motion?.value === true
         await settle($)

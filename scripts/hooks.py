@@ -13,12 +13,12 @@ on its own error.
 """
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import read_json, write_json  # noqa: E402
 from messages import say  # noqa: E402
 
 STOP_CAP = 40  # blocks per stage before the gate lets go; a stage change resets it
@@ -26,12 +26,12 @@ STOP_CAP = 40  # blocks per stage before the gate lets go; a stage change resets
 
 def git_common_dir(cwd):
     try:
-        p = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        p = subprocess.run(["git", "rev-parse", "--git-common-dir"],
                            cwd=cwd or None, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                            universal_newlines=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return Path(p.stdout.strip()) if p.returncode == 0 and p.stdout.strip() else None
+    return (Path(cwd or ".") / p.stdout.strip()).resolve() if p.returncode == 0 and p.stdout.strip() else None
 
 
 def markers(cwd):
@@ -40,10 +40,9 @@ def markers(cwd):
         return []
     out = []
     for f in sorted((common / "autopilot" / "active").glob("*.json")):
-        try:
-            out.append((f, json.loads(f.read_text(encoding="utf-8"))))
-        except (OSError, ValueError):
-            continue
+        data = read_json(f)
+        if data:
+            out.append((f, data))
     return out
 
 
@@ -60,17 +59,11 @@ def started_here(marker, data, transcript):
             for line in f:
                 if "tickets.py new" in line and needle in line.lower():
                     data["session"] = SESSION
-                    write(marker, data)
+                    write_json(marker, data)
                     return True
     except OSError:
         return False
     return False
-
-
-def write(marker, data):
-    tmp = marker.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, marker)
 
 
 def profile_goal(worktree):
@@ -99,7 +92,7 @@ def stop(event):
         if data.get("blocks", 0) >= cap:
             return
         data["blocks"] = data.get("blocks", 0) + 1
-        write(marker, data)
+        write_json(marker, data)
         reason = (
             "autopilot run `{slug}` ({mode}) is not finished: it is at stage `{stage}`. "
             "Next: {next} Run folder: {run}. Keep going without asking the user. "

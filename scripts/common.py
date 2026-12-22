@@ -85,18 +85,15 @@ def repo_root(start=None):
 
 def main_root(start=None):
     """The main checkout of this clone, also when called from a linked worktree."""
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=start, check=False)
-    if not common:
-        common = str((repo_root(start) / git("rev-parse", "--git-common-dir", cwd=start)).resolve())
-    common = Path(common)
+    common = common_dir(start)
     return common.parent if common.name == ".git" else repo_root(start)
 
 
 def common_dir(start=None):
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=start, check=False)
-    if not common:
-        common = str((repo_root(start) / git("rev-parse", "--git-common-dir", cwd=start)).resolve())
-    return Path(common)
+    # Relative to the folder git ran in. Git before 2.31 has no option for an absolute path, and prints
+    # the option it does not know as if it were the answer.
+    common = git("rev-parse", "--git-common-dir", cwd=start, check=False)
+    return (Path(start or ".") / common).resolve() if common else repo_root(start)
 
 
 def profile_paths(start=None):
@@ -130,16 +127,28 @@ def load_profile(start=None, required=True):
     return merged
 
 
+def read_json(path):
+    """The object in a file, or None: not there, empty, cut off half-way, or something else."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_json(path, data):
+    """Whole or not at all, also when two processes write at once or the machine stops."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(".%s.%d.tmp" % (path.name, os.getpid()))
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(str(tmp), str(path))
+
+
 def save_profile(profile, scope, start=None):
     path = profile_paths(start)[scope]
-    path.parent.mkdir(parents=True, exist_ok=True)
     data = {k: v for k, v in profile.items() if not k.startswith("_")}
     data["version"] = PROFILE_VERSION
-    tmp = path.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    os.replace(tmp, path)
+    write_json(path, data)
     return path
 
 
@@ -174,9 +183,8 @@ def run_of_branch(runs, branch):
     found = []
     active = common_dir(runs) / "autopilot" / "active" if runs.is_dir() else None
     for f in runs.glob("*/run.json"):
-        try:
-            state = json.loads(f.read_text(encoding="utf-8"))
-        except ValueError:
+        state = read_json(f)
+        if state is None:
             continue
         if not branch or state.get("branch") == branch:
             found.append(((active / (f.parent.name + ".json")).is_file(), state.get("updated_at") or "",

@@ -387,7 +387,7 @@ class HooksTest(unittest.TestCase):
         self.assertEqual(blocked["decision"], "block")
         self.assertIn("stage `setup`", blocked["reason"])
         self.assertEqual(self.hook("stop", session="b"), "")
-        self.assertEqual(self.hook("stop", background_tasks=[{"id": "ci"}]), "")
+        self.assertEqual(self.hook("stop", background_tasks=[{"id": "ci", "type": "shell", "command": "sh /x/run checks.py 7"}]), "")
         self.repo.script("tickets.py", "stage", "done")
         self.assertEqual(self.hook("stop"), "")
 
