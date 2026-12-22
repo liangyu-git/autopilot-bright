@@ -455,7 +455,7 @@ class HooksTest(unittest.TestCase):
 
     def test_hooks_do_nothing_outside_a_repository(self):
         out = subprocess.run([sys.executable, str(SCRIPTS / "hooks.py"), "stop"],
-                             input=json.dumps({"session_id": "a", "cwd": "/"}),
+                             input=json.dumps({"session_id": "a", "cwd": "/"}), cwd="/",
                              stdout=subprocess.PIPE, universal_newlines=True)
         self.assertEqual((out.returncode, out.stdout), (0, ""))
 
