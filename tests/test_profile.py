@@ -5,7 +5,6 @@ import unittest
 
 from helpers import CONVENTIONAL, Repo
 
-import hooks
 
 
 class ProfileCase(unittest.TestCase):
@@ -102,7 +101,12 @@ class TeamProfileTest(ProfileCase):
     def test_the_stop_hook_follows_the_team_where_the_machine_says_nothing(self):
         self.write("--from", "profile", "--scope", "shared", goal__enabled=False)
         self.assertNotIn("goal", self.read(self.local))
-        self.assertFalse(hooks.profile_goal(self.repo.root)["enabled"])
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        self.repo.script("tickets.py", "new", "--slug", "q", "--mode", "quick", "--request", "Add")
+        event = json.dumps({"session_id": "s-1", "cwd": str(self.repo.root), "background_tasks": []})
+        self.assertEqual(self.repo.script("hooks.py", "stop", stdin=event).stdout, "")
+        self.write("--from", "profile", "--scope", "shared", goal__enabled=True)
+        self.assertIn("block", self.repo.script("hooks.py", "stop", stdin=event).stdout)
 
     def test_new_answers_for_the_team_are_not_hidden_by_old_ones(self):
         self.shared.unlink()
