@@ -3,8 +3,8 @@
 The reviewer (default 🔍 Charlie) never reviews from the conversation that wrote the code: the
 review runs in a fresh subagent so it is not anchored on the author's reasoning.
 
-1. Write the diff to a file outside the repository:
-   `cd <wt> && git diff origin/<base>...HEAD > <scratch>/review-<slug>.diff` (for one story, the
+1. Write the diff to the run folder's `tmp/`, which is never committed:
+   `git diff origin/<base>...HEAD > <run folder>/tmp/review.diff` (for one story, the
    story's commits only).
 2. Start one subagent with this brief, paths filled in, and wait for it (never in background):
 

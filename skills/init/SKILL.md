@@ -1,6 +1,7 @@
 ---
 name: init
 description: Sets autopilot up in the current repository. Scans how the repository works (commit format, branch names, base branch, merge method, CI, test commands, rules files, Claude hooks), asks the user only what it cannot tell, with a recommended default for everything, names the team, saves the profile, adds the permissions unattended runs need, and rehearses every command a run will use against the repository's hooks. Use when the user says "set up autopilot", "init autopilot", "configure autopilot", or before the first run in a repository; also to change the answers later.
+allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUGIN_ROOT}/**), Bash(gh auth status)
 ---
 
 # Set up autopilot in this repository
@@ -10,11 +11,10 @@ away. Ask as little as possible: every question has a recommended answer first, 
 accepts every recommendation answers one screen.
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`. Speak the user's language.
-Use the scratchpad (or the system temp folder) for the scan and draft files, never the repository.
-
 ## 1. Scan
 
-First the tools:
+Write each command on its own, with the paths written out: no variables, no `;` chains. That is
+what lets them run without a prompt. First the tools:
 
 - `sh {scripts}/run --which` finds [uv](https://docs.astral.sh/uv), which runs the plugin's
   scripts and brings a Python when the machine has none. Nothing found: ask once, "autopilot runs
@@ -25,12 +25,13 @@ First the tools:
   request until `gh auth login` is done.
 
 ```
-sh {scripts}/run scan.py > <scratch>/autopilot-scan.json
-sh {scripts}/run config.py defaults --scan <scratch>/autopilot-scan.json > <scratch>/autopilot-profile.json
+sh {scripts}/run scan.py --save
+sh {scripts}/run config.py defaults
 ```
 
-When `sh {scripts}/run config.py show` already prints a profile, this is a re-run: start the
-draft from that profile instead of the defaults, and ask only what the user wants to change.
+The first prints and keeps the scan, the second prints the profile recommended from it. When
+`sh {scripts}/run config.py show` already prints a profile, this is a re-run: start from that
+profile instead, and ask only what the user wants to change.
 
 Read every file in the scan's `rules_files` yourself. They may state rules the scan cannot
 parse: a branch pattern in prose, "PRs in English", where tests must run (a container, a server
@@ -92,10 +93,11 @@ Then, only as chosen:
 ## 4. Save
 
 ```
-sh {scripts}/run config.py write --scope local < <scratch>/autopilot-profile.json
+sh {scripts}/run config.py write --from defaults --set 'branch_template="feature/{slug}"' --set 'verify=[{"name": "tests", "cwd": ".", "run": "make test"}]'
 ```
 
-(`--scope shared` when chosen; then tell the user to commit `.autopilot/profile.json`.) A
+One `--set key=<JSON>` for each value that differs from the defaults, none when nothing does. On a
+re-run use `--from profile`. (`--scope shared` when chosen; then tell the user to commit `.autopilot/profile.json`.) A
 refusal lists the problems: fix the draft and write again. When `commit_artifacts` is false,
 add `/<output_dir>/runs/` to `.git/info/exclude`.
 
@@ -111,14 +113,17 @@ sh {scripts}/run doctor.py
 For every `STOP` in the rehearsal: when the profile caused it (a commit format the hook wants
 differently, a base branch the hook requires), fix the profile, save, rehearse again. When a
 repository hook asks on a form that cannot be written more plainly, tell the user which step of a
-run will wait for a click and why; never change the repository's hooks. For every `fail` in
-doctor, say the fix.
+run will wait for a click and why; never change the repository's hooks. For every `fail` and
+`warn` in doctor, say the fix; the `email` one matters most in a public repository, where the
+address stays in the history for good.
 
 ## 6. Report
 
 Short, in the user's language:
 - what was set (the table, now final), where the profile lives;
 - the rehearsal result: "runs go unattended" or which steps will stop;
+- when permission rules were added: they apply from the next session, so start a new one (or
+  `/clear`) before the first run;
 - how to use it:
   - `/autopilot:quick <change>`: one change, one pull request;
   - `/autopilot:full <idea>`: PRD, epics, stories, every story built, one pull request;

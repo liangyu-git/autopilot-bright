@@ -1,6 +1,7 @@
 ---
 name: quick
 description: Takes one change - a screen tweak, a new field, a small feature, a bug the user describes - from the request to a reviewed, verified draft pull request with nobody at the computer - its own worktree, plan, code, tests, independent review, screenshots, docs, CI - then stops for the user's merge decision. Use when the user hands over a change that fits one pull request and says "autopilot", "quick", "do it end to end", "just get it done", or leaves the edits to you. For work that needs a PRD, several screens or several stories, use full; for a list of bugs, use fix.
+allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUGIN_ROOT}/**), Bash(gh auth status)
 ---
 
 # Quick: one change, one pull request
@@ -18,7 +19,8 @@ architect decide when a question of theirs comes up.
 - Pick a short kebab-case slug from the request.
 - `sh {scripts}/run task.py start <slug>` (add `--base <branch>` only when the request names
   one). Work only in the printed path from now on.
-- `cd <path> && sh {scripts}/run tickets.py new --slug <slug> --mode quick --request "<the request, verbatim>" --branch <branch> --base <base>`
+- `cd <path>` as a command of its own, then
+  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --request "<the request, verbatim>" --branch <branch> --base <base>`
 
 ## 2. Understand
 
@@ -64,10 +66,10 @@ the commit SHA in the URL. Say what could not be captured and why.
 
 - Commit the run folder (`<output_dir>/runs/<slug>/`) in its own commit when
   `commit_artifacts` is true.
-- `cd <path> && git push -q -u origin HEAD:<branch>`
+- `git push -q -u origin HEAD:<branch>`
 - Write the body from `{refs}/templates/pr-body.md` (quick: no Plan, no Bug sections) to a file
   with the file tool, then
-  `cd <path> && gh pr create --draft --base <base> --head <branch> --title "<title><pr.title_suffix>" --body-file <file>`
+  `gh pr create --draft --base <base> --head <branch> --title "<title><pr.title_suffix>" --body-file <file>`
 - `sh {scripts}/run tickets.py stage pr --pr <number> --next "Run CI on the final head of #<number>"`
 
 ## 9. CI on the final head

@@ -8,7 +8,8 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 
 | Instead of | Write |
 |---|---|
-| `cd <wt> && git push` | `cd <wt> && git push -q -u origin HEAD:<task branch>`: the destination written out |
+| `cd <wt> && git ...` | `cd <wt>` as one command, then `git ...` as the next |
+| `git push` | `git push -q -u origin HEAD:<task branch>`: the destination written out |
 | `git push -f` after a rebase | `git push -q --force-with-lease origin HEAD:<task branch>` |
 | `gh api "repos/o/r/$PATH"` | the whole path written literally: `gh api repos/o/r/pulls/12/comments` |
 | `gh api ... -X POST/PATCH/PUT` for something `gh` has a command for | `gh pr comment`, `gh pr edit`, `gh pr ready` |

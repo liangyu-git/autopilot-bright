@@ -189,6 +189,26 @@ class PermissionRulesTest(unittest.TestCase):
         self.assertIn("Bash(git push *:main*)", rules["ask"])
 
 
+class InitTest(unittest.TestCase):
+    def test_init_needs_no_file_of_its_own(self):
+        repo = Repo(CONVENTIONAL)
+        try:
+            early = repo.script("config.py", "write", "--from", "defaults", check=False)
+            self.assertIn("scan.py --save", early.stderr)
+            repo.script("scan.py", "--no-network", "--save")
+            repo.script("config.py", "write", "--from", "defaults", "--set", 'branch_template="feature/{slug}"',
+                        "--set", "ci.wait_for_checks=false")
+            repo.script("config.py", "write", "--from", "profile", "--set", 'user="zoe"')
+            profile = json.loads(repo.script("config.py", "show").stdout)
+            self.assertEqual((profile["branch_template"], profile["user"]), ("feature/{slug}", "zoe"))
+            for bad in ("brnch=1", "user=zoe", "user"):
+                self.assertNotEqual(repo.script("config.py", "write", "--from", "profile", "--set", bad,
+                                                check=False).returncode, 0)
+            self.assertEqual(repo.git("status", "--porcelain"), "")
+        finally:
+            repo.close()
+
+
 class ScanTest(unittest.TestCase):
     def setUp(self):
         self.repo = Repo(CONVENTIONAL, {

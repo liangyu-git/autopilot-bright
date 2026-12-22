@@ -188,6 +188,7 @@ def permission_rules(p, plugin_scripts):
     # An installed plugin lives in a folder per version; the rule must outlive an update.
     scripts = re.sub(r"(/plugins/cache/[^/]+/[^/]+)/[^/]+/scripts$", r"\1/*/scripts", str(plugin_scripts))
     allow.append("Bash(sh %s/run *)" % scripts)
+    allow.append("Read(/%s/**)" % scripts.rsplit("/", 1)[0])  # the rules and templates
     for group in p.get("verify") or []:
         if group.get("run"):
             allow.append("Bash(%s:*)" % group["run"])
@@ -228,6 +229,9 @@ def apply_permissions(rules, root):
         if (data.setdefault("env", {})).get(key) != value:
             data["env"][key] = value
             added += 1
+    # Claude Code drops a working folder that does not exist when a session starts.
+    for folder in rules["additionalDirectories"]:
+        Path(folder).mkdir(parents=True, exist_ok=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     # Personal permissions never go into the repository.
@@ -249,13 +253,39 @@ def get(p, dotted):
     return p
 
 
+def from_scan(path=None):
+    path = Path(path) if path else common_dir() / "autopilot" / "scan.json"
+    if not path.exists():
+        raise SystemExit("no scan yet: run scan.py --save first")
+    return defaults(json.loads(path.read_text(encoding="utf-8")))
+
+
+def assign(profile, change):
+    """Apply one KEY=JSON change; the key must exist, so a typo is not saved as a new setting."""
+    dotted, sep, raw = change.partition("=")
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        sep = ""
+    if not sep:
+        raise SystemExit("--set takes KEY=JSON (a string needs its quotes): " + change)
+    *parents, last = dotted.split(".")
+    target = get(profile, ".".join(parents)) if parents else profile
+    if not isinstance(target, dict) or last not in target:
+        raise SystemExit("no such key: " + dotted)
+    target[last] = value
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("defaults")
-    d.add_argument("--scan", required=True)
+    d.add_argument("--scan", help="a scan file; left out, the one scan.py --save kept")
     w = sub.add_parser("write")
     w.add_argument("--scope", choices=("local", "shared"), default="local")
+    w.add_argument("--from", dest="source", choices=("stdin", "defaults", "profile"), default="stdin")
+    w.add_argument("--set", action="append", default=[], metavar="KEY=JSON",
+                   help='change one dotted key, e.g. ci.wait_for_checks=false or branch_template="feature/{slug}"')
     sub.add_parser("show")
     g = sub.add_parser("get")
     g.add_argument("key")
@@ -265,10 +295,15 @@ def main():
     args = ap.parse_args()
 
     if args.cmd == "defaults":
-        with open(args.scan, encoding="utf-8") as f:
-            emit(defaults(json.load(f)))
+        emit(from_scan(args.scan))
     elif args.cmd == "write":
-        profile = json.load(sys.stdin)
+        if args.source == "stdin":
+            profile = json.load(sys.stdin)
+        else:
+            profile = from_scan() if args.source == "defaults" else load_profile()
+            profile.pop("_scopes", None)
+        for change in args.set:
+            assign(profile, change)
         found = problems(profile)
         if found:
             raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
@@ -282,7 +317,9 @@ def main():
         value = get(load_profile(), args.key)
         print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
     elif args.cmd == "permissions":
-        rules = permission_rules(load_profile(), str(Path(__file__).resolve().parent))
+        # Before the profile is saved, init previews the rules the defaults would need.
+        profile = load_profile(required=args.apply) or from_scan()
+        rules = permission_rules(profile, str(Path(__file__).resolve().parent))
         if args.apply:
             path, added = apply_permissions(rules, main_root())
             print("added %d rule(s) to %s" % (added, path))

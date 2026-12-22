@@ -10,6 +10,9 @@ win over this file wherever they differ.
   path written out.
 - **The profile** is what `sh {scripts}/run config.py show` prints. Read it once at the start.
   No profile: stop and tell the user to run `/autopilot:init`.
+- **When a plugin script does not run** (refused, uv missing, an error it does not explain), stop
+  and report it. Never do its work by hand: without `task.py start` there is no task worktree,
+  and a branch or an edit would land in the user's own checkout.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout is never touched.
 - **The run** is the folder `tickets.py new` printed, inside the task worktree.
@@ -44,6 +47,11 @@ Every document and record lives in files, so the conversation never has to carry
 - Hold no file contents, diffs or logs in the conversation longer than the step that needs them.
   Show only the tail of long output (`| tail -40`). Heavy work (building a story, a review, a
   critique) runs in a subagent that returns a short summary.
+- Enter the task worktree with `cd <task worktree>` as a command of its own; the shell stays there.
+  When a result says the shell was reset, or after a subagent, `cd` again the same way before the
+  next command. Never `cd ... && git ...`: Claude Code asks a person about that form.
+- The pushed record ends at stage `pr`. `done` is written after the last push and stays local:
+  pushing it would start CI again.
 - Compaction may happen at any time and loses nothing: the plugin tells the session afterwards
   which run, stage and next step it was on. Then re-read this file and `tickets.py show`.
 - The plugin keeps the session going while its run is open (a Stop hook, like `/goal`, with no
@@ -81,7 +89,8 @@ know is not invented:
 
 ## 5. Verify for real
 
-- Run every entry of the profile's `verify` in the task worktree (`cd <worktree>/<cwd> && <run>`).
+- Run every entry of the profile's `verify` in the task worktree: `cd <worktree>/<cwd>` on its
+  own when `cwd` is not `.`, then `<run>` exactly as the profile has it.
   Read the output; a passing claim needs a passing run.
 - When `ci.command` is set, run it once on the final head. When `ci.wait_for_checks` is true,
   wait for the pull request's checks (`gh pr checks <n> --watch --fail-fast`, at most

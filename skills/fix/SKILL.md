@@ -1,6 +1,7 @@
 ---
 name: fix
 description: Fixes a list of bugs with nobody at the computer, one branch and one draft pull request per bug - QA reproduces each bug with a failing test and finds the root cause, the developer fixes it at the cause, the reviewer reviews it, the fix is verified and CI-checked. Input can be GitHub issue links or numbers, an issue label or search, a pull request that adds bug documents, a Markdown bug list, or one bug described in words. Run it again on the same input to pick up new bugs and to address review comments on the fix pull requests. Use when the user says "fix these bugs", "autopilot fix", "rerun the bug fixes", or gives a bug list.
+allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUGIN_ROOT}/**), Bash(gh auth status)
 ---
 
 # Fix: one pull request per bug
@@ -24,7 +25,9 @@ breaks when given. Out of scope, listed in the report as skipped: closed issues,
 not a bug, duplicate, won't fix, or "found, not filed".
 
 **Rerun.** For each bug look for its branch's pull request:
-`gh pr list --head <fix branch> --state all --json number,state,reviewDecision,url`.
+`gh pr list --head <fix branch> --state all --json number,state,reviewDecision,url`
+(when `gh` cannot open the repository, `git ls-remote --heads origin <fix branch>` tells whether
+the branch exists).
 - merged or closed: skip;
 - open, with review comments or "changes requested", and every requested reviewer has reviewed:
   address the review (step 4);
@@ -33,7 +36,8 @@ not a bug, duplicate, won't fix, or "found, not filed".
 
 ## 2. Plan the work
 
-Group bugs by the area of code they are in. Different areas run in parallel, one subagent per
+Group bugs by the area of code they are in. One area, or one bug: do the fixes yourself, with
+subagents only for the reviews. Different areas run in parallel, one subagent per
 area (foreground, all awaited before step 5), at most three at a time so verification does not
 starve the machine; bugs in one area run one after another in that area's subagent, each in its
 own worktree. Never let two subagents use one worktree. Give each subagent this file's steps 3
@@ -43,12 +47,13 @@ the profile values it needs, and its bugs.
 ## 3. Fix one bug
 
 1. `sh {scripts}/run task.py start fix-<id> --kind fix --id <id>`; work in the printed path.
-   `sh {scripts}/run tickets.py new --slug fix-<id> --mode fix --request "<bug title and link>" --branch <branch> --base <base>`
+   `cd <path>` as a command of its own, then `sh {scripts}/run tickets.py new --slug fix-<id> --mode fix --request "<bug title and link>" --branch <branch> --base <base>`
 2. **Reproduce** (QA): write a test that fails because of the bug, in the style of the
    neighbouring tests. When no test can reach it (pure layout, an external service), write the
    exact reproduction steps and the check that shows it, and say so in the PR. Cannot reproduce:
    say what was tried, log it with `--review`, open no fix pull request,
-   `tickets.py stage stopped --note "could not reproduce"`, and list it in the report.
+   `tickets.py stage stopped --note "could not reproduce"`, remove the worktree with
+   `task.py finish fix-<id> --force --delete-branch` (nothing is pushed), and list it in the report.
 3. **Root cause** (QA): the symptom is not the cause. Read the code path; use `git log -S` /
    `git blame` to find when it broke. Write the cause, with the file and line, into the run
    folder's `bug.md`; commit it; `tickets.py stage fix --next "Fix <the cause> in <file>"`.
@@ -77,6 +82,11 @@ the profile values it needs, and its bugs.
    each point and what was done. Never resolve or dismiss a review yourself. CI again.
 
 ## 5. Report
+
+With two or more fixes, check that they merge together: for each pair,
+`git merge-tree --write-tree origin/<fix branch> origin/<other fix branch>` (exit code 1: they
+conflict; git before 2.38 has no such command, then skip it). For a conflict that only comes from
+where a test was added, move the test; otherwise say in the report which one to merge first.
 
 One table in the user's language: bug, pull request, status (fixed / review addressed / waiting
 for review / could not reproduce / skipped and why), root cause in a few words. Then the

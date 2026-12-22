@@ -43,10 +43,24 @@ def checks(root):
     add("identity", "ok" if who else "fail", "commits are signed as " + who.split(" <")[0] if who
         else "git does not know who you are, so every commit fails",
         "git config --global user.name \"...\" and user.email \"...\"")
+    email = git("config", "user.email", cwd=root, check=False)
+    known = set(git("log", "-300", "--format=%ae", cwd=root, check=False).splitlines())
+    if email and known and email not in known:
+        add("email", "warn", "nobody has committed here as %s; autopilot's commits would carry it" % email,
+            "for another address in this repository only: git config user.email <address>")
     if not git("rev-parse", "-q", "--verify", "HEAD", cwd=root, check=False):
         add("history", "fail", "the repository has no commit yet", "make and push a first commit")
     if not git("remote", "get-url", "origin", cwd=root, check=False):
         add("remote", "fail", "there is no remote named origin", "git remote add origin <url>, then push")
+    elif shutil.which("gh"):
+        # The active account may be another one than the repository needs (work and personal).
+        code, text = run(["gh", "repo", "view", "--json", "viewerPermission", "--jq", ".viewerPermission"], cwd=root)
+        if code != 0:
+            add("github", "fail", "gh cannot open this repository: runs build and push, but cannot open a "
+                "pull request", "point origin at GitHub, or gh auth switch / gh auth login to an account with access")
+        elif text not in ("WRITE", "MAINTAIN", "ADMIN"):
+            add("github", "fail", "the active gh account can only read this repository, so it cannot push or "
+                "open a pull request", "gh auth switch --user <the account that can write>")
     profile = load_profile(root, required=False)
     if not profile:
         add("profile", "fail", "none", "run /autopilot:init")

@@ -1,6 +1,7 @@
 ---
 name: full
 description: Runs the whole team from an idea to one draft pull request with nobody at the computer - the PM writes a PRD and the advisor critiques it, the UX designer and architect decide the design, the product owner splits it into epics and stories, the developer builds every story with tests and an independent review each, then the captain verifies everything, opens the pull request with every decision logged, waits for CI and stops for the user's merge decision. Also handles change mode - feedback on a pull request a run opened, an overridden decision, a new requirement. Use when the user says "full autopilot", "run the whole chain", "write a PRD and build it", gives an idea bigger than one change, or sends feedback on a full run's pull request.
+allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUGIN_ROOT}/**), Bash(gh auth status)
 ---
 
 # Full: idea to pull request

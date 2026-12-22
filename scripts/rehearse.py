@@ -25,18 +25,17 @@ def forms(profile, root):
     """(purpose, command) pairs, written the way the skills tell Claude to write them."""
     base = profile.get("base_branch", "main")
     branch = branch_example(profile)
-    wt = str(Path(profile.get("worktree_dir") or (str(root) + "-autopilot")).expanduser() / "example")
     plugin = str(Path(__file__).resolve().parent)
     out = [
         ("start a task", "sh %s/run task.py start example" % plugin),
-        ("commit", "cd %s && git add -A && git commit -q -F - <<'EOF'\n%s\nEOF" % (wt, commit_example(profile))),
-        ("push the task branch", "cd %s && git push -q -u origin HEAD:%s" % (wt, branch)),
-        ("push after a rebase", "cd %s && git push -q --force-with-lease origin HEAD:%s" % (wt, branch)),
-        ("fetch the base", "cd %s && git fetch -q origin %s" % (wt, base)),
-        ("rebase onto the base", "cd %s && git rebase -q origin/%s" % (wt, base)),
+        ("commit", "git commit -q -F - <<'EOF'\n%s\nEOF" % commit_example(profile)),
+        ("push the task branch", "git push -q -u origin HEAD:%s" % branch),
+        ("push after a rebase", "git push -q --force-with-lease origin HEAD:%s" % branch),
+        ("fetch the base", "git fetch -q origin %s" % base),
+        ("rebase onto the base", "git rebase -q origin/%s" % base),
         ("open a draft pull request",
-         "cd %s && gh pr create --draft --base %s --head %s --title \"Example\" --body-file /tmp/autopilot-pr.md"
-         % (wt, base, branch)),
+         "gh pr create --draft --base %s --head %s --title \"Example\" --body-file /tmp/autopilot-pr.md"
+         % (base, branch)),
         ("read a pull request", "gh pr view 1 --json number,headRefOid,state,statusCheckRollup"),
         ("read review comments", "gh api repos/OWNER/REPO/pulls/1/comments --paginate"),
         ("read checks", "gh pr checks 1"),
@@ -48,8 +47,7 @@ def forms(profile, root):
     for group in profile.get("verify") or []:
         cmd = group.get("run", "")
         if cmd:
-            cwd = group.get("cwd") or "."
-            out.append(("verify: " + group.get("name", cmd), "cd %s && %s" % (os.path.join(wt, cwd), cmd)))
+            out.append(("verify: " + group.get("name", cmd), cmd))
     return out
 
 

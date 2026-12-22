@@ -1,6 +1,7 @@
 ---
 name: doctor
 description: Checks that autopilot can run unattended in the current repository - Python and git, the profile, the remote, gh sign-in, the worktree folder, verify tools, and a rehearsal of every command a run uses against the repository's hooks - and explains how to fix each problem. Use when the user asks to check autopilot, when a run stopped for a permission prompt, or after changing the repository's hooks or CI.
+allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUGIN_ROOT}/**), Bash(gh auth status)
 ---
 
 # Autopilot doctor

@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import emit, git, repo_root  # noqa: E402
+from common import common_dir, emit, git, repo_root  # noqa: E402
 
 INSTRUCTION_FILES = [
     "CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md",
@@ -463,6 +463,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", default=".")
     ap.add_argument("--no-network", action="store_true")
+    ap.add_argument("--save", action="store_true", help="also keep it for config.py, in .git/autopilot")
     args = ap.parse_args()
     root = repo_root(args.repo)
     url, host, slug = remote_info(root)
@@ -507,6 +508,10 @@ def main():
             "never_on_host": bool(re.search(r"(no|沒有) (node|pnpm|npm)|container", rules_text, re.I)),
         },
     }
+    if args.save:
+        path = common_dir(root) / "autopilot" / "scan.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     emit(report)
 
 
