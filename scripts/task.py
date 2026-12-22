@@ -1,6 +1,7 @@
 """A task's own worktree, so the user's checkout is never touched and runs can go in parallel.
 
     sh run task.py start <slug> [--kind feat|fix] [--id N] [--base B] [--branch NAME]
+                                [--language zh-Hant]  the language the user writes in
     sh run task.py finish <slug> [--force] [--delete-branch]
     sh run task.py list
     sh run task.py path <slug>
@@ -133,7 +134,7 @@ def cmd_start(a, profile, root):
     branch = a.branch or branch_name(profile, a.slug, a.kind, a.id)
     path = worktree_dir(profile, root) / a.slug
     from doctor import preflight
-    stop, know = preflight(root, dict(profile, base_branch=base))
+    stop, know = preflight(root, dict(profile, base_branch=base), a.language)
     if not stop:
         git("fetch", "-q", "origin", base, cwd=root)
         refuse_merged(a, profile, root, branch, base, path)
@@ -146,7 +147,7 @@ def cmd_start(a, profile, root):
         take_over(a.slug)
         # The work so far is there: say what is wrong, and let the run go as far as it can.
         emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root), "resumed": True,
-              "tell_the_user": stop + know})
+              "language": a.language, "tell_the_user": stop + know})
         return
     if stop:
         raise SystemExit("autopilot did not start; nothing was changed.\n- " + "\n- ".join(stop + know)
@@ -177,7 +178,7 @@ def cmd_start(a, profile, root):
         setup.append({"run": cmd, "ok": p.returncode == 0, "tail": p.stdout[-800:]})
     take_over(a.slug)
     emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root),
-          "resumed": bool(local or remote), "setup": setup, "tell_the_user": know})
+          "resumed": bool(local or remote), "setup": setup, "language": a.language, "tell_the_user": know})
 
 
 def run_folders(profile, root, path, slug):
@@ -268,6 +269,7 @@ def main():
     p.add_argument("--id")
     p.add_argument("--base")
     p.add_argument("--branch")
+    p.add_argument("--language", default="en")
     p = sub.add_parser("finish")
     p.add_argument("slug")
     p.add_argument("--force", action="store_true")

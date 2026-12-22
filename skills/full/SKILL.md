@@ -28,7 +28,8 @@ When the request is feedback on a pull request a full run opened, go to **Change
 
 ## Stage 0: setup (captain)
 
-- Slug from the idea. `sh {scripts}/run task.py start <slug>`; work in the printed path.
+- Slug from the idea. `sh {scripts}/run task.py start <slug> --language <the language the user writes in, e.g. en, zh-Hant, ja>`;
+  work in the printed path.
 - `sh {scripts}/run tickets.py new --slug <slug> --mode full --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: verbatim)`
 - Read the profile's `rules_files`; skim the repository's structure and its README.
 
@@ -123,7 +124,7 @@ merge question in its own paragraph.
 Input: the pull request (number or link) plus what changed: review comments on it, a decision
 the user overrode ("D-4 should be X"), a changed requirement.
 
-1. Resume: `sh {scripts}/run task.py start <slug>` (it reopens the branch), `git fetch` and
+1. Resume: `sh {scripts}/run task.py start <slug> --language <theirs>` (it reopens the branch), `git fetch` and
    rebase onto the base when it moved.
 2. Collect the feedback: `gh pr view <n> --json reviews,comments,body` and the user's message.
 3. The owner of each point decides (team.md); an overridden decision is logged as a new decision

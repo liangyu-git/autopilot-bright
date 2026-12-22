@@ -52,7 +52,7 @@ a subagent"). Step 3.8 is yours, for each pull request as soon as the report is 
 
 ## 3. Fix one bug
 
-1. `sh {scripts}/run task.py start fix-<id> --kind fix --id <id>`; work in the printed path.
+1. `sh {scripts}/run task.py start fix-<id> --kind fix --id <id> --language <the language the user writes in>`; work in the printed path.
    `cd <path>` as a command of its own, then `sh {scripts}/run tickets.py new --slug fix-<id> --mode fix --language <the language the user writes in> --branch <branch> --base <base> --stdin (request: bug title and link)`
 2. **Reproduce** (QA): write a test that fails because of the bug, in the style of the
    neighbouring tests. When no test can reach it (pure layout, an external service), write the
@@ -81,7 +81,7 @@ a subagent"). Step 3.8 is yours, for each pull request as soon as the report is 
 
 ## 4. Address a review on a fix pull request
 
-1. `task.py start fix-<id> --kind fix --id <id>` reopens the branch; rebase on the base when it
+1. `task.py start fix-<id> --kind fix --id <id> --language <theirs>` reopens the branch; rebase on the base when it
    moved.
 2. Read every review and comment: `gh pr view <n> --json reviews,comments` and
    `gh pr diff <n>`. Each point: fix it, or answer why not (the owner decides, logged).
