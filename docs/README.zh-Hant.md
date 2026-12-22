@@ -34,6 +34,8 @@
 /plugin install autopilot@autopilot-bright
 ```
 
+裝好就能用，不用重新啟動。如果另一個視窗早已開著 Claude Code，在那裡輸入 `/reload-plugins`。
+
 接著每個專案設定一次。在終端機輸入：
 
 ```
@@ -47,7 +49,7 @@ claude
 /autopilot:init
 ```
 
-它會了解專案的工作方式，問你幾個問題（一個畫面就問完，全選建議的答案也可以），檢查你的電腦，最後給你第一個指令，直接貼上就能用。它的程式靠 [uv](https://docs.astral.sh/uv) 執行，電腦沒有的話會問你要不要安裝。
+它會先問你要用哪種語言，再了解專案的工作方式，問你幾個問題（一個畫面就問完，全選建議的答案也可以），檢查你的電腦，最後給你一份簡短的引導和第一個指令，直接貼上就能用。它的程式靠 [uv](https://docs.astral.sh/uv) 執行，電腦沒有的話會問你要不要安裝。
 
 ## 第一次飛行
 
@@ -127,7 +129,7 @@ claude
 | 它說這個專案還沒設定 | `/autopilot:init`，再給一次你的要求 |
 | 它停下來要求權限 | `/autopilot:doctor` |
 | 它無法開 pull request | `gh auth login`，用可以寫入這個 repository 的帳號 |
-| 沒看到飛機，但工作有在進行 | 更新 Claude Code，再從專案自己的資料夾、在終端機裡啟動 |
+| 沒看到飛機，但工作有在進行 | 先離開，再到終端機、在專案自己的資料夾依序執行 `claude update`、`claude --continue`。飛機會回來；如果工作停著，輸入「`繼續`」 |
 | 其他狀況 | `/autopilot:doctor`，還是不行就[回報問題](https://github.com/liangyu-git/autopilot-bright/issues) |
 
 ## 更新與移除
