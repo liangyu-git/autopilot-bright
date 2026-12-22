@@ -141,7 +141,8 @@ know is not invented:
 
 ## 7. Leave no mess
 
-When the pull request is open and verified: `sh {scripts}/run task.py finish <slug>` (it
+When the pull request is open and verified, leave the task worktree first: `cd <checkout>`, the user's own
+checkout as `task.py start` printed it, as a command of its own. Then `sh {scripts}/run task.py finish <slug>` (it
 refuses while work is unpushed). Containers or caches the run started are stopped and removed by
 the repository's own commands.
 

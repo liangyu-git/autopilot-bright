@@ -56,7 +56,7 @@ the profile values it needs, and its bugs.
    neighbouring tests. When no test can reach it (pure layout, an external service), write the
    exact reproduction steps and the check that shows it, and say so in the PR. Cannot reproduce:
    say what was tried, log it with `--review`, open no fix pull request,
-   `tickets.py stage stopped --note "could not reproduce"`, remove the worktree with
+   `tickets.py stage stopped --note "could not reproduce"`, `cd <checkout>` (rules §7), remove the worktree with
    `task.py finish fix-<id> --force --delete-branch` (nothing is pushed), and list it in the report.
 3. **Root cause** (QA): the symptom is not the cause. Read the code path; use `git log -S` /
    `git blame` to find when it broke. Write the cause, with the file and line, into the run
@@ -74,7 +74,7 @@ the profile values it needs, and its bugs.
    few words, in the profile's PR language, with the suffix, e.g.
    `Fix checkout total when a coupon is removed (autopilot)`.
    `gh pr create --draft --base <base> --head <branch> --title "..." --body-file <file>`
-8. **CI** as `quick` step 9, then `gh pr ready <n>`, `tickets.py stage done`, `task.py finish fix-<id>`.
+8. **CI** as `quick` step 9, then `gh pr ready <n>`, `tickets.py stage done`, `cd <checkout>` (rules §7), `task.py finish fix-<id>`.
 
 ## 4. Address a review on a fix pull request
 
