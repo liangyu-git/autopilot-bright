@@ -16,15 +16,14 @@ architect decide when a question of theirs comes up.
 
 ## 1. Start
 
-- Pick a short kebab-case slug from the request.
-- `sh {scripts}/run task.py start <slug> --language <the language the user writes in, e.g. en, zh-Hant, ja>` (add `--base <branch>` only when the request names
-  one). Work only in the printed path from now on.
-- When its answer names a `run`, that run is there already: `cd <path>` as a command of its own, read
-  `sh {scripts}/run tickets.py show` and go on from its stage and next step, without `tickets.py new`. Stage
-  `change`: it was over, and the user wants more of it; plan that (step 3), then steps 4 to 10 on the same pull request.
-- Otherwise: `cd <path>` as a command of its own, then
-  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: the request, verbatim)`,
-  the text form of the rules
+- The slug, as the rules say ("Names used below"): `sh {scripts}/run task.py list` first.
+- `sh {scripts}/run task.py start <slug> --language <the language the user writes in, e.g. en, zh-Hant, ja>`, then
+  `cd <path>` as a command of its own. Work only there from now on.
+- When its answer names a `run`: go on with that one (rules, "The run"). At stage `change`:
+  `sh {scripts}/run task.py rebase <slug>`, plan what is asked now or still open (step 3), then steps 4 to 10 on
+  the same pull request.
+- Otherwise
+  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: the request, verbatim)`
 
 ## 2. Understand
 
@@ -73,6 +72,8 @@ the commit SHA in the URL. Say what could not be captured and why.
 
 ## 8. Pull request
 
+- On a pull request that is open already: `tickets.py stage pr --pr <number> ...` here, and update its text
+  (`gh pr edit <n> --body-file <file>`) instead of opening one.
 - `sh {scripts}/run tickets.py stage pr --next "Open the pull request, then CI on the final head"`
 - Commit the run folder (`<output_dir>/runs/<slug>/`) in its own commit when
   `commit_artifacts` is true. This is the last commit (rules §2).
@@ -95,7 +96,4 @@ green CI: the version a person merges must be the version that was tested.
 
 - `cd <checkout>` as a command of its own (rules §7), then `sh {scripts}/run task.py finish <slug>`
 - Report as rules §8 says: the PR link, what changed, screenshots, the decisions (those
-  marked for review first), verification and CI, anything not done. End with the merge question
-  as its own paragraph, e.g. "Merge #12 into main?" Merging is the user's call.
-  On a yes: `gh pr merge <n> --<merge.method>` (rules §6; also what `merge.policy` `after-ci` allows without
-  the question).
+  marked for review first), verification and CI, anything not done; the merge question last (rules §6).
