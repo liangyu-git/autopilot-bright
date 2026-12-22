@@ -11,7 +11,7 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 | `cd <wt> && git ...` | `cd <wt>` as one command, then `git ...` as the next |
 | `git push` | `git push -q -u origin HEAD:<task branch>`: the destination written out |
 | `git push -f` after a rebase | `git push -q --force-with-lease origin HEAD:<task branch>` |
-| `gh api "repos/o/r/$PATH"` | the whole path written literally: `gh api repos/o/r/pulls/12/comments` |
+| `gh api "repos/o/r/$PATH"` | the whole path written literally: `gh api repos/o/r/branches/main`; for the comments on a pull request `sh {scripts}/run comments.py <n>` |
 | `gh api ... -X POST/PATCH/PUT` for something `gh` has a command for | `gh pr comment`, `gh pr edit`, `gh pr ready` |
 | `gh pr create` without a base | `gh pr create --draft --base <base> --head <task branch> --title '...' --body-file <file>` |
 | text in double quotes: the shell runs `` ` `` and `$` in it | for `tickets.py`: `--stdin <<'END_OF_TEXT'` (rules, "Names used below"); a pull request's title: single quotes, and `’` for an apostrophe |
@@ -28,13 +28,6 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 - Wrapping a push or a merge in a script so a guard cannot see it. A guard that is bypassed is
   worse than one that asks.
 - Changing the repository's hooks or permission settings to make a run pass.
-
-## What may still ask
-
-Reading the comments on single lines of a pull request (`gh api repos/<owner>/<repo>/pulls/<n>/comments
---paginate`): `init` adds no permission rule for it, because a rule for `gh api` with a `*` in it would
-also match calls that write. In auto mode it runs; otherwise it waits for a click. The runs that read
-them (feedback on a pull request) are started by a person, and read them first.
 
 When a command still stops for a click, note it in the run's decisions log with `--review` and
 the form that would avoid it, so the next `doctor` can be told.

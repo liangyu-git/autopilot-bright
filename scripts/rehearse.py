@@ -39,7 +39,6 @@ def forms(profile, root):
          "gh pr create --draft --base %s --head %s --title 'Example' --body-file /tmp/autopilot-pr.md"
          % (base, branch)),
         ("read a pull request", "gh pr view 1 --json number,headRefOid,state,statusCheckRollup"),
-        ("read review comments", "gh api repos/OWNER/REPO/pulls/1/comments --paginate"),
         ("wait for the checks", "sh %s/run checks.py 1" % plugin),
         ("mark ready", "gh pr ready 1"),
         ("comment on a pull request", "gh pr comment 1 --body-file /tmp/autopilot-comment.md"),
