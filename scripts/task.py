@@ -6,9 +6,11 @@
     sh run task.py path <slug>
 
 start makes <worktree_dir>/<slug> on a new branch from origin/<base> (or on the branch when it
-already exists, to resume; a merged one is refused, with a name that is free), copies the profile's untracked files (worktree_copy, e.g. .env)
-and runs its worktree_setup commands there. It prints JSON with the path and the branch.
-finish refuses a worktree with uncommitted or unpushed work unless --force.
+already exists, to resume; a merged one is refused and a free name given), copies the profile's
+untracked files (worktree_copy, e.g. .env) and runs its worktree_setup commands there. It prints
+JSON with the path, the branch and the user's own checkout. finish is called from that checkout: it
+never removes the folder the shell stands in, and refuses a worktree with uncommitted or unpushed
+work unless --force.
 """
 
 import argparse
@@ -109,7 +111,8 @@ def cmd_start(a, profile, root):
     take_over(a.slug)
     if path.exists():
         # The work so far is there: say what is wrong, and let the run go as far as it can.
-        emit({"path": str(path), "branch": branch, "base": base, "resumed": True, "tell_the_user": stop + know})
+        emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root), "resumed": True,
+              "tell_the_user": stop + know})
         return
     if stop:
         raise SystemExit("autopilot did not start; nothing was changed.\n- " + "\n- ".join(stop + know)
@@ -138,8 +141,8 @@ def cmd_start(a, profile, root):
         p = subprocess.run(cmd, shell=True, cwd=path, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, universal_newlines=True)
         setup.append({"run": cmd, "ok": p.returncode == 0, "tail": p.stdout[-800:]})
-    emit({"path": str(path), "branch": branch, "base": base, "resumed": bool(local or remote),
-          "setup": setup, "tell_the_user": know})
+    emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root),
+          "resumed": bool(local or remote), "setup": setup, "tell_the_user": know})
 
 
 def run_folders(profile, root, path, slug):
@@ -174,6 +177,10 @@ def cmd_finish(a, profile, root):
     if not path.exists():
         print("no worktree %s" % path)
         return
+    here = Path.cwd().resolve()
+    if path.resolve() in (here, *here.parents):
+        raise SystemExit("the shell stands in %s, the folder to remove, and could run nothing after that. First, as a "
+                         "command of its own: cd %s" % (path, shlex.quote(str(root))))
     branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=path, check=False)
     runs = "%s/runs/" % (profile.get("output_dir") or ".autopilot").strip("/")
     # The run's own state changes when it is marked done, after the last push; committing it

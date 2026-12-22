@@ -89,7 +89,7 @@ green CI: the version a person merges must be the version that was tested.
 
 ## 10. Finish and report
 
-- `sh {scripts}/run task.py finish <slug>`
+- `cd <checkout>` as a command of its own (rules §7), then `sh {scripts}/run task.py finish <slug>`
 - Report as rules §8 says: the PR link, what changed, screenshots, the decisions (those
   marked for review first), verification and CI, anything not done. End with the merge question
   as its own paragraph, e.g. "Merge #12 into main?" Merging is the user's call

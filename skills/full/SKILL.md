@@ -113,7 +113,7 @@ As `quick` step 9. When green: `gh pr ready <n>`, `tickets.py stage done`; no co
 
 ## Stage 8: finish and report
 
-`sh {scripts}/run task.py finish <slug>`. Report as rules §8 says: the PR link, what was
+`cd <checkout>` as a command of its own (rules §7), then `sh {scripts}/run task.py finish <slug>`. Report as rules §8 says: the PR link, what was
 built (stories done, blocked, skipped), the decisions to review, verification and CI, then the
 merge question in its own paragraph.
 

@@ -206,5 +206,20 @@ class MergedTest(RunTestCase):
         self.assertTrue(self.start("again")["resumed"])
 
 
+class FinishTest(RunTestCase):
+    def test_the_folder_the_shell_stands_in_is_not_removed(self):
+        started = self.start("login")
+        path = Path(started["path"])
+        self.assertEqual(Path(started["checkout"]).resolve(), self.repo.root.resolve())
+        (path / "deep").mkdir()
+        for cwd in (path, path / "deep"):
+            for force in ((), ("--force",)):
+                said = self.refused("task.py", "finish", "login", *force, cwd=cwd)
+                self.assertIn("cd %s" % self.repo.root.resolve(), said)
+        self.assertTrue(path.exists())
+        self.repo.script("task.py", "finish", "login")
+        self.assertFalse(path.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
