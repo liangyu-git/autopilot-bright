@@ -1,5 +1,5 @@
 {
-  "description": "autopilot: keep an open run going until it is done (like /goal, no model call), show the user what changed in the environment when a run starts, and restore where it was after a compaction.",
+  "description": "autopilot: keep an open run going until it is done (like /goal, no model call), show the user what changed in the environment when a run starts, and tell the session where it was after a compaction or when it is resumed.",
   "modules": ["./flight/register.tsx"],
   "hooks": {
     "Stop": [
@@ -19,9 +19,9 @@
     ],
     "SessionStart": [
       {
-        "matcher": "compact",
+        "matcher": "compact|resume",
         "hooks": [
-          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py after-compact", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py where", "timeout": 15}
         ]
       }
     ],

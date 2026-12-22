@@ -17,9 +17,10 @@ travel with the pull request: run.json, decisions.md, prd.md, epics/, stories/.
 --run may be left out: the run made on the current branch is meant.
 
 While a run is open it has a marker in the clone's git directory (autopilot/active/<slug>.json):
-the plugin's Stop hook keeps the session that started the run going until the run is done or
-stopped, and its SessionStart hook tells the session where it was after a compaction. Stages
-done and stopped remove the marker.
+the plugin's Stop hook keeps the session that works on the run going until the run is done or
+stopped, and its SessionStart hook tells the session where it was after a compaction or when it is
+resumed. A command that changes the run from another session hands the run, and the flight strip,
+to that session. Stages done and stopped remove the marker.
 """
 
 import argparse
@@ -64,6 +65,13 @@ def run_dir(slug):
     return found
 
 
+def working_on(slug):
+    """The run a command changes; looking at one (show, next) takes nothing over."""
+    path = run_dir(slug)
+    take_over(path.name)
+    return path
+
+
 def load(path):
     with open(path / "run.json", encoding="utf-8") as f:
         return json.load(f)
@@ -95,10 +103,26 @@ def update_marker(state, path):
     data.update({"slug": state["slug"], "mode": state["mode"], "stage": state["stage"],
                  "next": state.get("next", ""), "run": str(path), "worktree": str(repo_root()),
                  "updated_at": now()})
-    data["session"] = data.get("session") or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    data.setdefault("session", None)
     data.setdefault("blocks", 0)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    take_over(state["slug"])
+
+
+def take_over(slug):
+    """The session that works on an open run conducts it from now on, whoever did before."""
+    marker, session = marker_path(slug), os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session or not marker.is_file():
+        return
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    before = data.get("session")
+    if before == session:
+        return
+    data.update(session=session, blocks=0)
+    marker.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if before:
+        flight.adopt(before, slug)
 
 
 def show_flight(state, path, is_new=False):
@@ -189,7 +213,7 @@ def cell(text):
 
 
 def cmd_decide(a):
-    path = run_dir(a.run)
+    path = working_on(a.run)
     if a.by not in TEAM:
         raise SystemExit("--by must be a role: " + ", ".join(TEAM))
     log = path / "decisions.md"
@@ -203,7 +227,7 @@ def cmd_decide(a):
 
 
 def cmd_add(a):
-    path = run_dir(a.run)
+    path = working_on(a.run)
     existing = items(path)
     if a.kind == "epic":
         n = sum(1 for i in existing if i["kind"] == "epic") + 1
@@ -234,7 +258,7 @@ def find_item(path, ident):
 
 
 def cmd_mark(a):
-    path = run_dir(a.run)
+    path = working_on(a.run)
     if a.status not in STATUSES:
         raise SystemExit("status must be one of " + ", ".join(STATUSES))
     f = find_item(path, a.id)

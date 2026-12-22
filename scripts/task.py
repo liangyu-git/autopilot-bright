@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import common_dir, emit, git, load_profile, main_root  # noqa: E402
+from tickets import take_over  # noqa: E402
 
 
 def worktree_dir(profile, root):
@@ -44,6 +45,7 @@ def cmd_start(a, profile, root):
     path = worktree_dir(profile, root) / a.slug
     from doctor import preflight
     stop, know = preflight(root, dict(profile, base_branch=base))
+    take_over(a.slug)
     if path.exists():
         # The work so far is there: say what is wrong, and let the run go as far as it can.
         emit({"path": str(path), "branch": branch, "base": base, "resumed": True, "tell_the_user": stop + know})

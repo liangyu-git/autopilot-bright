@@ -137,13 +137,14 @@ ones a person should confirm first.
 ## Staying on track, spending fewer tokens
 
 - **Keep going until done.** Like Claude Code's `/goal`, the plugin's Stop hook keeps the
-  session that started a run working until the run is finished or hits a hard stop. It checks a
-  file, not a model, so it costs no extra tokens. It only watches the session that started the
-  run, gives up after `goal.max_continues` blocks without progress, and lets the session rest
+  session that conducts a run working until the run is finished or hits a hard stop. It checks a
+  file, not a model, so it costs no extra tokens. It only watches the session that works on the
+  run (go on in another one, and that one takes the run over), gives up after `goal.max_continues` blocks without progress, and lets the session rest
   while a background command such as CI is running.
 - **Checkpoint every stage.** Each stage ends with its documents committed and the next step
   written into the run's state. Compaction can happen at any moment without losing anything:
-  afterwards the plugin tells the session which run, stage and next step it was on.
+  afterwards, and after `claude --continue`, the plugin tells the session which run, stage and next
+  step it was on.
 - **Compact early.** `init` sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50` in your local settings
   (turn it off with `token_saver.compact_at_percent: 0`), so long runs carry half the context.
   Claude Code does not let a plugin run `/compact` itself; compacting earlier is the documented

@@ -414,9 +414,9 @@ class HooksTest(unittest.TestCase):
 
     def test_after_a_compaction_the_session_is_told_where_its_run_is(self):
         self.hook("stop")  # binds the run to session a
-        context = self.hook("after-compact")["hookSpecificOutput"]["additionalContext"]
+        context = self.hook("where")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("autopilot run `login`", context)
-        self.assertEqual(self.hook("after-compact", session="b"), "")
+        self.assertEqual(self.hook("where", session="b"), "")
         self.assertIn("Keep in the summary", self.hook("pre-compact"))
 
     def test_hooks_do_nothing_outside_a_repository(self):

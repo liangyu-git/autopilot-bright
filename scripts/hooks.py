@@ -1,8 +1,8 @@
 """The plugin's Claude Code hooks. They read the hook input on stdin.
 
-    sh run hooks.py stop           Stop: keep the session that started a run going until it
+    sh run hooks.py stop           Stop: keep the session that conducts a run going until it
                                     is done or stopped (the way /goal does, without a model call)
-    sh run hooks.py after-compact  SessionStart (compact): tell the session where its run was
+    sh run hooks.py where          SessionStart (compact, resume): tell the session where its run was
     sh run hooks.py pre-compact    PreCompact: say what the summary must keep
     sh run hooks.py told           PostToolUse (task.py start): show the user what start found;
                                     Claude, when only asked to, kept it for the final report
@@ -110,7 +110,7 @@ def stop(event):
         return
 
 
-def after_compact(event):
+def where(event):
     lines = []
     for marker, data in markers(event.get("cwd")):
         if data.get("session") != SESSION:
@@ -153,7 +153,7 @@ def main():
     except ValueError:
         return
     SESSION = event.get("session_id") or ""
-    handler = {"stop": stop, "after-compact": after_compact, "pre-compact": pre_compact,
+    handler = {"stop": stop, "where": where, "pre-compact": pre_compact,
                "told": told}.get(
         sys.argv[1] if len(sys.argv) > 1 else "")
     if handler and SESSION:
