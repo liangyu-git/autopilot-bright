@@ -12,3 +12,4 @@ Every call the team made without asking. **Review** marks the ones a person shou
 | D-6 | 📐 Vivianne | A new script checks.py waits for CI | gh pr checks fails before the first check appears and cannot tell which head it saw | a retry loop written out in the skills | no |
 | D-7 | 📐 Vivianne | Recommend no AI trailer when the last 10 or more commits have none | it is how the repository works; init shows it and the user can change it | allowed | **yes** |
 | D-8 | 🛫 Bright | No version bump in this pull request | this repository releases in a pull request of its own | 0.4.0 here | no |
+| D-9 | 📐 Vivianne | The scan only decides what it can tell with high certainty; init reads the rules files and settles the rest | every wider pattern found a new false match in review; Claude reads the files anyway | patterns for every wording | no |

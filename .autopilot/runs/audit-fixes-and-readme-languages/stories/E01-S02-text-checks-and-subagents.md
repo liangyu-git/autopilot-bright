@@ -1,7 +1,7 @@
 ---
 id: E01-S02
 title: Text, checks and subagents
-status: review
+status: done
 epic: E01
 depends: E01-S01
 ---
@@ -36,3 +36,5 @@ Every Python test class (`python3 -m unittest discover -s tests`, split per clas
 Result: `tests/test_text.py` (5) and `tests/test_checks.py` (9) failed first, then passed, on Python 3.12 and 3.8; all 23 classes pass;
 the plugin validates; the rehearsal of this repository passes. `checks.py` read the two real checks of pull request #2.
 Not tried live: a permission prompt for a heredoc after `sh <scripts>/run`, and a run without a terminal.
+
+- 2026-12-22T13:42 done: reviewed, 18 findings of the two stories fixed; 33 test classes pass
