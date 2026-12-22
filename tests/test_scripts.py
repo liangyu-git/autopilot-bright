@@ -374,6 +374,18 @@ class HooksTest(unittest.TestCase):
         self.repo.script("tickets.py", "stage", "done")
         self.assertEqual(self.hook("stop"), "")
 
+    def test_what_start_found_is_shown_to_the_user_by_the_hook_itself(self):
+        config = json.loads((ROOT / "hooks/hooks.json").read_text())
+        command = config["hooks"]["PostToolUse"][0]["hooks"][0]["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(ROOT))
+
+        def shown(messages):
+            printed = json.dumps({"path": "/x", "tell_the_user": messages}, indent=2)
+            event = {"session_id": "a", "tool_response": {"stdout": printed, "stderr": ""}}
+            return subprocess.run(["sh", "-c", command], input=json.dumps(event), stdout=subprocess.PIPE,
+                                  universal_newlines=True, check=True).stdout
+        self.assertIn("It's \"gone\" 100%", json.loads(shown(["It's \"gone\" 100%"]))["systemMessage"])
+        self.assertEqual(shown([]), "")
+
     def test_the_gate_lets_go_after_its_cap_and_counts_again_after_progress(self):
         profile = json.loads(self.repo.script("config.py", "show").stdout)
         profile["goal"] = {"enabled": True, "max_continues": 2}

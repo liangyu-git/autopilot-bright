@@ -14,9 +14,9 @@ win over this file wherever they differ.
   and report it. Never do its work by hand: without `task.py start` there is no task worktree,
   and a branch or an edit would land in the user's own checkout.
 - **`tell_the_user`** in what `task.py start` prints lists what changed in the environment since
-  init, or what will be missing later. Say each one to the user at once, in plain words with its
-  fix, and carry on: they may still be at the computer. Repeat what is still open in the report.
-  When `start` refuses, its message is the report: what is wrong and the fix, no error dump.
+  init, or what will be missing later. The user has already been shown it: carry on, and repeat in
+  the report what is still open, in plain words with its fix. When `start` refuses, its message is
+  the report: what is wrong and the fix, no error dump.
 - **The task worktree** is the folder `task.py start` printed. All edits, commits and checks
   happen there; the user's own checkout is never touched.
 - **The run** is the folder `tickets.py new` printed, inside the task worktree.

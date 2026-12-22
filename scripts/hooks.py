@@ -4,6 +4,8 @@
                                     is done or stopped (the way /goal does, without a model call)
     sh run hooks.py after-compact  SessionStart (compact): tell the session where its run was
     sh run hooks.py pre-compact    PreCompact: say what the summary must keep
+    sh run hooks.py told           PostToolUse (task.py start): show the user what start found;
+                                    Claude, when only asked to, kept it for the final report
 
 Every hook exits 0 at once outside a git repository or when no run is open, so the plugin costs
 nothing in sessions that do not use it. A hook that fails lets Claude go on: it never blocks
@@ -130,6 +132,15 @@ def pre_compact(event):
               "Drop file contents, diffs, test output and logs: they are in the worktree.")
 
 
+def told(event):
+    response = event.get("tool_response")
+    text = response.get("stdout", "") if isinstance(response, dict) else str(response or "")
+    messages = json.loads(text[text.index("{"):text.rindex("}") + 1]).get("tell_the_user") or []
+    if messages:
+        print(json.dumps({"systemMessage": "autopilot carries on, but look at this:\n- "
+                          + "\n- ".join(messages)}, ensure_ascii=False))
+
+
 SESSION = ""
 
 
@@ -140,7 +151,8 @@ def main():
     except ValueError:
         return
     SESSION = event.get("session_id") or ""
-    handler = {"stop": stop, "after-compact": after_compact, "pre-compact": pre_compact}.get(
+    handler = {"stop": stop, "after-compact": after_compact, "pre-compact": pre_compact,
+               "told": told}.get(
         sys.argv[1] if len(sys.argv) > 1 else "")
     if handler and SESSION:
         try:

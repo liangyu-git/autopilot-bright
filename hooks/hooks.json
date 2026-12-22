@@ -1,10 +1,18 @@
 {
-  "description": "autopilot: keep an open run going until it is done (like /goal, no model call), and restore where it was after a compaction.",
+  "description": "autopilot: keep an open run going until it is done (like /goal, no model call), show the user what changed in the environment when a run starts, and restore where it was after a compaction.",
   "hooks": {
     "Stop": [
       {
         "hooks": [
           {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py stop", "timeout": 15}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "if": "Bash(sh * task.py start *)", "command": "event=$(cat); case $event in *tell_the_user*) printf '%s' \"$event\" | sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py told ;; esac", "timeout": 15}
         ]
       }
     ],
