@@ -5,6 +5,7 @@ Standard library only, Python 3.8+, so the plugin runs wherever Claude Code runs
 
 import json
 import os
+import re
 import subprocess
 import sys
 import unicodedata
@@ -139,6 +140,15 @@ def save_profile(profile, scope, start=None):
         f.write("\n")
     os.replace(tmp, path)
     return path
+
+
+def slug(text):
+    """One spelling for a run's name, whatever a bug tracker calls the bug: EBUG-12 is ebug-12."""
+    out = re.sub(r"[^a-z0-9._-]+", "-", text.lower()).strip("-._")
+    out = re.sub(r"-{2,}", "-", out)
+    if not out:
+        raise SystemExit("not a slug, it needs Latin letters or digits: " + text)
+    return out
 
 
 def current_branch(cwd=None):

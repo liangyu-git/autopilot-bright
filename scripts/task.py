@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import common_dir, emit, git, load_profile, main_root  # noqa: E402
+from common import common_dir, emit, git, load_profile, main_root, slug  # noqa: E402
 from tickets import take_over  # noqa: E402
 
 
@@ -30,16 +30,16 @@ def worktree_dir(profile, root):
 def branch_name(profile, slug, kind, ident):
     template = profile.get("fix_branch_template" if kind == "fix" else "branch_template") or (
         "dev/{user}/autopilot-fix-{id}" if kind == "fix" else "dev/{user}/autopilot-{slug}")
+    # A tracker's id stays as it is written, but for what git takes in no branch name.
+    ident = re.sub(r"([\s~^:?*\[\]\\\x00-\x1f\x7f]|\.\.|@\{|//)+", "-", str(ident or slug)).strip("-./")
     name = (template.replace("{user}", profile.get("user") or "me").replace("{slug}", slug)
-            .replace("{id}", str(ident or slug)).replace("{type}", kind))
+            .replace("{id}", ident).replace("{type}", kind))
     if git("check-ref-format", "--branch", name, check=False) != name:
         raise SystemExit("not a valid branch name: " + name)
     return name
 
 
 def cmd_start(a, profile, root):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", a.slug):
-        raise SystemExit("slug must be lowercase letters, digits, . _ -")
     base = a.base or profile.get("base_branch") or "main"
     branch = a.branch or branch_name(profile, a.slug, a.kind, a.id)
     path = worktree_dir(profile, root) / a.slug
@@ -169,6 +169,8 @@ def main():
     p = sub.add_parser("path")
     p.add_argument("slug")
     a = ap.parse_args()
+    if "slug" in a:
+        a.slug = slug(a.slug)
     root = main_root()
     profile = load_profile(root, required=a.cmd == "start") or {}
     globals()["cmd_" + a.cmd](a, profile, root)

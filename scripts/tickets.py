@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flight  # noqa: E402
 from common import (TEAM, common_dir, current_branch, emit, load_profile, member, repo_root,  # noqa: E402
-                    run_of_branch)
+                    run_of_branch, slug)
 
 STATUSES = ("draft", "ready", "in-progress", "review", "done", "blocked", "skipped")
 STAGES = ("setup", "prd", "design", "plan", "api-gate", "build", "review", "verify", "pr", "ci", "done",
@@ -50,12 +50,12 @@ def runs_dir():
     return repo_root() / profile.get("output_dir", ".autopilot") / "runs"
 
 
-def run_dir(slug):
+def run_dir(name):
     base = runs_dir()
-    if slug:
-        path = base / slug
+    if name:
+        path = base / slug(name)
         if not (path / "run.json").is_file():
-            raise SystemExit("no run %s in %s" % (slug, base))
+            raise SystemExit("no run %s in %s" % (path.name, base))
         return path
     found = run_of_branch(base, current_branch())
     if not found:
@@ -65,9 +65,9 @@ def run_dir(slug):
     return found
 
 
-def working_on(slug):
+def working_on(name):
     """The run a command changes; looking at one (show, next) takes nothing over."""
-    path = run_dir(slug)
+    path = run_dir(name)
     take_over(path.name)
     return path
 
@@ -84,8 +84,8 @@ def save(path, state):
         f.write("\n")
 
 
-def marker_path(slug):
-    return common_dir() / "autopilot" / "active" / ("%s.json" % slug)
+def marker_path(name):
+    return common_dir() / "autopilot" / "active" / ("%s.json" % name)
 
 
 def update_marker(state, path):
@@ -110,9 +110,9 @@ def update_marker(state, path):
     take_over(state["slug"])
 
 
-def take_over(slug):
+def take_over(name):
     """The session that works on an open run conducts it from now on, whoever did before."""
-    marker, session = marker_path(slug), os.environ.get("CLAUDE_CODE_SESSION_ID")
+    marker, session = marker_path(name), os.environ.get("CLAUDE_CODE_SESSION_ID")
     if not session or not marker.is_file():
         return
     data = json.loads(marker.read_text(encoding="utf-8"))
@@ -122,7 +122,7 @@ def take_over(slug):
     data.update(session=session, blocks=0)
     marker.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if before:
-        flight.adopt(before, slug)
+        flight.adopt(before, name)
 
 
 def show_flight(state, path, is_new=False):
@@ -168,6 +168,7 @@ def items(path):
 
 
 def cmd_new(a):
+    a.slug = slug(a.slug)
     path = runs_dir() / a.slug
     if (path / "run.json").exists():
         raise SystemExit("run %s already exists" % a.slug)
@@ -310,7 +311,7 @@ def cmd_runs(a):
 
 def cmd_route(a):
     stops = [s.split("=", 1) if "=" in s else [s, s] for s in a.stop]
-    flight.route([(i.strip(), n.strip()) for i, n in stops], a.language)
+    flight.route([(slug(i), n.strip()) for i, n in stops], a.language)
     print("%d stop(s)" % len(stops))
 
 

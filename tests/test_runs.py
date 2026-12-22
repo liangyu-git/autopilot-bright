@@ -131,5 +131,28 @@ class WhichSessionTest(RunTestCase):
         self.assertEqual(self.hook(name, "s-2"), "")
 
 
+class SlugTest(RunTestCase):
+    def test_any_bug_id_gives_one_slug_and_a_branch_that_keeps_the_id(self):
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        for ident, slug, branch in (("EBUG-12", "fix-ebug-12", "dev/ana/autopilot-fix-EBUG-12"),
+                                    ("BUG: 7", "fix-bug-7", "dev/ana/autopilot-fix-BUG-7")):
+            given = "fix-" + ident
+            self.t("route", "--stop", given + "=Total", "--stop", "fix-1=Crash")
+            started = self.start(given, "--kind", "fix", "--id", ident)
+            path = Path(started["path"])
+            self.assertEqual((path.name, started["branch"]), (slug, branch))
+            run = self.t("new", "--slug", given, "--mode", "fix", "--request", "x", "--branch", branch, cwd=path)
+            self.assertEqual(Path(run).name, slug)
+            self.t("stage", "--run", given, "fix", "--next", "x", cwd=path)
+            view = json.loads((self.repo.root / ".git/autopilot/flights/s-1.json").read_text())["view"]
+            self.assertEqual([s["state"] for s in view["stops"]], ["now", "ahead"])
+            self.assertEqual(self.repo.script("task.py", "path", given).stdout.strip(), str(path))
+            self.repo.script("task.py", "finish", given, "--force")
+            self.assertFalse(path.exists())
+
+    def test_a_slug_of_nothing_is_refused(self):
+        self.assertIn("slug", self.refused("task.py", "start", "登入"))
+
+
 if __name__ == "__main__":
     unittest.main()
