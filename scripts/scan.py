@@ -128,9 +128,23 @@ def git_user(slug, root):
     return None
 
 
+INSTALLING = re.compile(r"\b(pip3?|npm|pnpm|yarn|bun|uv|poetry|gem|bundle|composer|apt|apt-get|brew)\s+"
+                        r"(?:-\S+\s+)*(install|ci|add|sync|require|update)(?=\s|$)")
+
+
+def only_installs(step):
+    return all(INSTALLING.search(part) for part in re.split(r";|&&|\|\|", step) if part.strip())
+
+
+def is_check(step):
+    """Whether a CI step tests, checks or lints; installs, builds and packaging are CI's own business."""
+    return bool(re.search(r"\b((py|vi|unit)?tests?|check|verify|lint|audit|rspec|phpunit|jest|tox|nox|eslint|tsc|mypy|cypress run)\b", step)
+                and not only_installs(step) and not re.match(r"^[\"']?(\./)?(dist|build|out)/", step))
+
+
 def ci_run_steps(root):
-    """The run steps of GitHub Actions workflows that run on pull requests, each with its
-    working directory: what CI really checks, offered as extra verify commands."""
+    """The run steps of GitHub Actions workflows that run on pull requests and check something, each
+    with its working directory: offered as extra verify commands."""
     out = []
     wf = root / ".github/workflows"
     if not wf.is_dir():
@@ -179,12 +193,18 @@ def ci_run_steps(root):
             if "${{" in cwd or any(control.match(c) or c.endswith(("\\", "EOF", "'EOF'")) for c in block):
                 continue
             for cmd in block:
+                to = re.match(r"(?:cd\s+[\"']?(?P<folder>[^\s\"';&|]+)[\"']?\s*(?:&&\s*(?P<rest>.*))?$|cd\b|pushd\b)", cmd)
+                if to:
+                    folder = os.path.normpath(os.path.join(cwd, to.group("folder") or "/"))
+                    if re.match(r"/|\.\.|-", folder) or re.search(r"[$~*`]|^-$", to.group("folder") or "$"):
+                        break  # nobody can tell where the rest of the step runs
+                    cwd, cmd = folder, to.group("rest") or ""
                 # A variable comes from the workflow's env: it is empty on any other machine.
-                if re.search(r"\$\w|\$\{", cmd) or cmd.startswith(("echo ", "#")):
+                if re.search(r"\$\w|\$\{", cmd) or cmd.startswith(("echo ", "#", "(")):
                     continue
                 for part in [c.strip() for c in cmd.split(" && ")]:
                     entry = {"cwd": cwd.rstrip("/") or ".", "run": part}
-                    if part and entry not in out:
+                    if is_check(part) and entry not in out:
                         out.append(entry)
     return out[:10]
 
@@ -244,11 +264,12 @@ def keeps_tools_off_host(rules_text):
 
 def instruction_files(root):
     found = [rel for rel in INSTRUCTION_FILES if (root / rel).is_file()]
+    files = tracked(root)
     # Nested agent instructions one or two levels down (monorepo packages).
     for pattern in ("*/CLAUDE.md", "*/*/CLAUDE.md", "*/AGENTS.md", "*/*/AGENTS.md"):
         for p in sorted(root.glob(pattern)):
             rel = str(p.relative_to(root))
-            if "node_modules" not in rel and rel not in found:
+            if "node_modules" not in rel and rel not in found and ours([p], root, files):
                 found.append(rel)
     return found
 
@@ -460,10 +481,35 @@ def has_any(folder, *patterns):
     return any(True for pattern in patterns for _ in folder.glob(pattern))
 
 
+def tracked(root):
+    """What git tracks, or None where it cannot say: a clone beside the code, or a folder that is
+    ignored, is in no worktree."""
+    listed = git("ls-files", "-z", cwd=root, check=False)
+    return set(listed.split("\0")) if listed else None
+
+
+def ours(paths, root, files):
+    return [p for p in paths if files is None or p.relative_to(root).as_posix() in files]
+
+
+def scripts_of(folder, name):
+    """The scripts of a package.json or composer.json, whatever else the file holds."""
+    try:
+        scripts = json.loads(read(folder, name))["scripts"]
+        return {key: text for key, text in scripts.items() if isinstance(text, (str, list))}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+# A script whose text runs the tests: another script named test, or one of the usual tools.
+RUNS_TESTS = re.compile(r"\b(?:npm|pnpm|yarn|bun|run-s|run-p|npm-run-all|turbo|nx)\b[^&|;]*(?<![\w-])test(?![\w-])"
+                        r"|\b(?:vitest|jest|mocha|playwright test|cypress run)\b|node\b[^&|;]* --test\b")
+
+
 def dotnet_tests(root):
     """`dotnet test` commands that run every test project once: a solution runs those it lists, and the
     ones no solution lists run by themselves."""
-    left = [p for p in find(root, r"\.(cs|fs)proj$", 5) if re.search(r"Tests?$", p.stem)
+    left = [p for p in ours(find(root, r"\.(cs|fs)proj$", 5), root, tracked(root)) if re.search(r"Tests?$", p.stem)
             or re.search(r"Microsoft\.NET\.Test\.Sdk|MSTest\.Sdk", read(root, p.relative_to(root)))]
     if not left:
         return []
@@ -491,8 +537,9 @@ PROJECT_FILES = ("package.json", "pyproject.toml", "go.mod", "Cargo.toml", "Pack
 def project_folders(root):
     """The root and the project folders one and two levels down."""
     found = set()
+    files = tracked(root)
     for name in PROJECT_FILES:
-        for p in list(root.glob("*/" + name)) + list(root.glob("*/*/" + name)):
+        for p in ours(list(root.glob("*/" + name)) + list(root.glob("*/*/" + name)), root, files):
             parts = p.parent.relative_to(root).parts
             # A list of packages beside the tests or the docs makes no project of that folder.
             is_list = name == "requirements*.txt" and parts[-1] in ("requirements", "tests", "test", "docs")
@@ -522,12 +569,9 @@ def commands(root):
         def has(kind):
             return any(key.split(" ")[0] == kind for key in found)
 
-        pkg = folder / "package.json"
         if has_package:
-            try:
-                scripts = json.loads(pkg.read_text(encoding="utf-8")).get("scripts") or {}
-            except ValueError:
-                scripts = {}
+            scripts = {name: text for name, text in scripts_of(folder, "package.json").items()
+                       if isinstance(text, str) and "no test specified" not in text}  # what npm init writes
             pm = package_manager(folder if (folder / "pnpm-lock.yaml").exists() or folder == root else root)
             for lock, install in INSTALLS:
                 if (folder / lock).exists():
@@ -539,7 +583,11 @@ def commands(root):
             for name in ("verify", "check", "lint", "typecheck", "type-check", "test", "test:unit",
                          "test:e2e", "e2e", "build", "format:check"):
                 if name in scripts:
-                    found[name] = "%s run %s" % (pm, name)
+                    # Only a script that also runs the tests may stand for them.
+                    is_part = name in ("verify", "check") and not RUNS_TESTS.search(scripts[name])
+                    found[name + " script" if is_part else name] = "%s run %s" % (pm, name)
+            if "test" not in found and "test:unit" in found:
+                found["test"] = found["test:unit"]
         py = folder / "pyproject.toml"
         text = read(folder, "pyproject.toml")
         runner = ("uv run " if (folder / "uv.lock").exists() else "poetry run " if "[tool.poetry" in text or (folder / "poetry.lock").exists()
@@ -557,9 +605,11 @@ def commands(root):
         if (folder / "go.mod").is_file():
             add("test", "go test ./...", "go")
             add("lint", "go vet ./...", "go")
-        if (folder / "Cargo.toml").is_file():
-            add("test", "cargo test", "rust")
-            add("lint", "cargo clippy -- -D warnings", "rust")
+        if (folder / "Cargo.toml").is_file() and not any(
+                "[workspace" in read(p, "Cargo.toml") for p in folder.parents if p == root or root in p.parents):
+            whole = " --workspace" if "[workspace" in read(folder, "Cargo.toml") else ""
+            add("test", "cargo test" + whole, "rust")
+            add("lint", "cargo clippy%s -- -D warnings" % whole, "rust")
         # The modules of one Maven or Gradle build are tested from its top.
         if (folder / "pom.xml").is_file() and not is_module(folder, root, "pom.xml"):
             add("test", wrapper(folder, "mvnw", "mvn") + " -q test", "java")
@@ -579,11 +629,7 @@ def commands(root):
             elif (folder / "test").is_dir() and (folder / "Rakefile").is_file():
                 add("test", "bundle exec rake test", "ruby")
         if (folder / "composer.json").is_file():
-            try:
-                scripts = json.loads(read(folder, "composer.json")).get("scripts") or {}
-            except ValueError:
-                scripts = {}
-            if "test" in scripts:
+            if "test" in scripts_of(folder, "composer.json"):
                 add("test", "composer test", "php")
             elif has_any(folder, "phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml"):
                 add("test", "vendor/bin/phpunit", "php")
