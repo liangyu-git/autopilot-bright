@@ -88,8 +88,8 @@ One `AskUserQuestion` call with these four questions (recommended option first, 
    - `feature/{slug}`.
    "Other" takes a custom template with `{user}`, `{slug}`, `{type}` (feat/fix). The bug-fix
    template follows the same choice with `fix-{id}` for the topic.
-3. **Team**: "Use the default team?" Options: use the defaults (Recommended) / rename some.
-   Show the roster with `{refs}/team.md`'s roles.
+3. **Team**: "The roles are shown by their job (🧭 PM, 📐 Architect, 💻 Developer ...). Give some of them
+   names?" Options: keep the jobs (Recommended) / give names. Show the roles of `{refs}/team.md`.
 4. **Unattended permissions**: "Let runs go without permission prompts?" Options:
    - add autopilot's rules to `.claude/settings.local.json` (Recommended): show
      `sh {scripts}/run config.py permissions` first; only reads, commits, pushes to the task
@@ -108,8 +108,8 @@ Then, only as chosen:
   PR, verification and CI, worktrees and docs), up to four questions each, the current value as
   the recommended option. For verification, list the detected commands as options
   (multi-select) and let "Other" add one.
-- **Rename some**: show the roster and ask the user to reply with the changes in chat, e.g.
-  `captain=Ava, dev=Kim 🦊`. A name may be any text. An icon must pass the check
+- **Give names**: show the roles and ask the user to reply with the changes in chat, e.g.
+  `captain=Ava, dev=Kim 🦊`, saved as `--set 'team.captain.name="Ava"'`. A name may be any text. An icon must pass the check
   `config.py write` makes (one emoji that terminals draw two columns wide); when one fails, say
   so and suggest a close one that passes. Offer `icons: ascii` (`[Name]` instead of icons) for
   terminals that draw no emoji.

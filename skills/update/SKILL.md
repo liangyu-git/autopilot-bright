@@ -23,7 +23,8 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
    ```
    Keys in the defaults that the profile lacks are new settings: add them with their default
    value. Ask (with `AskUserQuestion`, recommended first) only about a new setting whose default
-   could surprise the user.
+   could surprise the user. Roles that still have the names earlier versions gave them are called by
+   their job after step 4, which does that by itself; a name the user chose stays. Say so in one line.
 3. Also report what changed in the repository since init: a new base branch, a different commit
    format in recent history, new verify commands, new hooks. Offer to update those entries.
 4. Save with `sh {scripts}/run config.py write --from profile --scope <the scope it came from>` and

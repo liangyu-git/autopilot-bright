@@ -26,6 +26,9 @@ from common import TEAM, common_dir, emit, icon_ok, load_profile, main_root, sav
 
 STYLES = ("bracket-sections", "conventional", "ticket-prefix", "gitmoji", "plain")
 MERGE_POLICIES = ("ask", "after-ci")
+# What the roles were called up to 0.3.2, saved in every profile although nobody chose it.
+OLD_NAMES = {"captain": "Bright", "pm": "Nora", "advisor": "Hugo", "po": "Iris", "ux": "Mia",
+             "architect": "Vivianne", "dev": "Jack", "reviewer": "Charlie", "qa": "Sam"}
 
 
 INSTALLING = re.compile(r"\b(pip3?|npm|pnpm|yarn|bun|uv|poetry|gem|bundle|composer|apt|apt-get|brew)\s+"
@@ -151,6 +154,31 @@ def defaults(scan):
         "paid_calls": "never",
         "notes": "",
     }
+
+
+def whole_team(profile):
+    """The profile with every role in it, for reading and for changing one of them."""
+    chosen = profile.get("team") or {}
+    known = {role: dict({"name": t["name"], "icon": t["icon"]}, **(chosen.get(role) or {})) for role, t in TEAM.items()}
+    return dict(profile, team=dict(chosen, **known))
+
+
+def chosen_team(profile):
+    """The profile with only what differs from the defaults in `team`, and no `team` when nothing does."""
+    team = {}
+    for role, entry in (profile.get("team") or {}).items():
+        own = {k: v for k, v in entry.items() if v != TEAM.get(role, {}).get(k)}
+        if own:
+            team[role] = own
+    rest = {k: v for k, v in profile.items() if k != "team"}
+    return dict(rest, team=team) if team else rest
+
+
+def without_old_names(profile):
+    if profile.get("version", 1) >= 2:
+        return profile
+    return dict(profile, team={role: {k: v for k, v in entry.items() if (k, v) != ("name", OLD_NAMES.get(role))}
+                               for role, entry in (profile.get("team") or {}).items()})
 
 
 def problems(p):
@@ -374,14 +402,14 @@ def main():
         if args.source == "stdin":
             profile = json.load(sys.stdin)
         else:
-            profile = from_scan() if args.source == "defaults" else load_profile()
+            profile = from_scan() if args.source == "defaults" else whole_team(without_old_names(load_profile()))
             profile.pop("_scopes", None)
         for change in args.set:
             assign(profile, change)
         found = problems(profile)
         if found:
             raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
-        path = save_profile(profile, args.scope)
+        path = save_profile(chosen_team(profile), args.scope)
         exclude_runs(load_profile(), main_root())
         drop_saver(load_profile(), main_root())
         print("saved %s profile: %s" % (args.scope, path))
@@ -390,11 +418,11 @@ def main():
     elif args.cmd == "show":
         profile = load_profile(required=False)
         if profile:
-            emit(profile)
+            emit(whole_team(profile))
         else:
             print("no profile: autopilot is not set up in this repository yet (/autopilot:init)")
     elif args.cmd == "get":
-        value = get(load_profile(), args.key)
+        value = get(whole_team(load_profile()), args.key)
         print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
     elif args.cmd == "permissions":
         # Before the profile is saved, init previews the rules the defaults would need.

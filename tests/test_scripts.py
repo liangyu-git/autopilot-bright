@@ -30,7 +30,8 @@ class IconTest(unittest.TestCase):
             self.assertFalse(common.icon_ok(icon), repr(icon))
 
     def test_names_render_plain_on_request(self):
-        self.assertEqual(common.member({"icons": "ascii"}, "captain"), "[Bright]")
+        self.assertEqual(common.member({"icons": "ascii"}, "captain"), "[Captain]")
+        self.assertEqual(common.member({"icons": "ascii"}, "pm"), "[PM]")
         self.assertEqual(common.member({"team": {"dev": {"name": "Jo"}}}, "dev"), "\U0001F4BB Jo")
 
 
@@ -320,7 +321,7 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(config.problems(profile), [])
         self.assertEqual(profile["verify"][0]["run"], "pnpm run lint")
         self.assertEqual(profile["merge"]["policy"], "ask")
-        self.assertEqual(profile["team"]["captain"]["name"], "Bright")
+        self.assertEqual(profile["team"]["captain"]["name"], "Captain")
 
 
 class ConfigTest(unittest.TestCase):
@@ -519,7 +520,7 @@ class FlightTest(unittest.TestCase):
     def test_stories_are_stops_and_a_blocked_one_is_skipped(self):
         self.t("new", "--slug", "a", "--mode", "full", "--request", "加上匯出")
         flight = json.loads(self.file.read_text())
-        self.assertEqual((flight["language"], flight["captain"], flight["checks"]), ("zh-Hant", "Bright", ["npm test"]))
+        self.assertEqual((flight["language"], flight["captain"], flight["checks"]), ("zh-Hant", "Captain", ["npm test"]))
         self.assertEqual((self.view()["phase"], self.view()["stage"]), ("gate", "prd"))
         self.t("add", "epic", "--title", "E")
         for title in ("匯出", "分享", "報表"):
@@ -694,7 +695,7 @@ class StatusDoctorTest(unittest.TestCase):
         try:
             self.assertIn("not set up", repo.script("status.py").stdout)
             repo.setup_profile()
-            self.assertIn("Bright", repo.script("status.py").stdout)
+            self.assertIn("\U0001F6EB Captain", repo.script("status.py").stdout)
             doctor = repo.script("doctor.py", "--json", check=False)
             states = {r["check"]: r["state"] for r in json.loads(doctor.stdout)}
             self.assertEqual(states["profile"], "ok")

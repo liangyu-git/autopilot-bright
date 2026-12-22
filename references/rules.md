@@ -51,8 +51,8 @@ the exact lines to type, in their language, ready to paste. Never work around it
   `` ` ``, `$`, `"` or `\` may stand in quotes on the command line. A line of a text that looks like a
   key (`why: ...`) gets a space before it. When a text contains the line `END_OF_TEXT`, choose another end word.
 - **The run** is the folder `tickets.py new` printed, inside the task worktree.
-- **The team** is the profile's `team`; each role speaks as `icon Name` (or `[Name]` when the
-  profile says `icons: ascii`). `{refs}/team.md` says who decides what.
+- **The team** is the profile's `team`; each role speaks as `icon Name`, the name being its job unless the
+  user gave it another (or `[Name]` when the profile says `icons: ascii`). `{refs}/team.md` says who decides what.
 
 ## 1. Nobody is at the computer
 

@@ -12,7 +12,7 @@ const stops: Stop[] = [
   { name: '分享', state: 'ahead' },
 ]
 const flight = (view: Partial<Flight['view']> = {}, more: Partial<Flight> = {}): Flight => ({
-  version: 1, started: START, updated: START, language: 'zh-Hant', words: {}, still: false, captain: 'Bright', team: { dev: '💻 Jack' }, checks: ['npm test'],
+  version: 1, started: START, updated: START, language: 'zh-Hant', words: {}, still: false, captain: 'Captain', team: { dev: '💻 Developer' }, checks: ['npm test'],
   view: { stops, phase: 'fly', stage: 'build', role: 'dev', since: START, leg: [0.05, 0.6], waiting: 0, pr: null, note: '', ...view },
   ...more,
 })
@@ -101,12 +101,15 @@ test('narrower windows drop the names, then the route', async () => {
 })
 
 test('the working line names who does what, and only in flight', async () => {
-  expect(work(flight())).toBe('💻 Jack · 實作中 · 匯入')
+  expect(work(flight())).toBe('💻 Developer · 實作中 · 匯入')
   expect(work(flight({ phase: 'landed' }))).toBeUndefined()
 })
 
 test('the captain speaks the language of the request', async () => {
-  expect(announcement('/autopilot:quick 加上匯出').label).toBe('機長 Bright')
+  expect(announcement('/autopilot:quick 加上匯出').label).toBe('機長')
+  expect(announcement('/autopilot:quick 加上匯出', 'Ava').label).toBe('機長 Ava')
+  expect(announcement('/autopilot:quick 这个按钮').label).toBe('机长')
+  expect(announcement('/autopilot:quick Add export', 'Captain').label).toBe('Captain')
   expect(announcement('/autopilot:quick Add export', 'Ava').label).toBe('Captain Ava')
   expect(announcement('/autopilot:quick 这个按钮').text).toContain('请放心')
   expect(announcement('/autopilot:full 让用户可以导出、导入和分享笔记').text).toContain('请放心')
@@ -117,7 +120,7 @@ test('only reviewed languages are spoken, and English to everyone else', async (
   expect(Object.keys(WORDS)).toEqual(['en', 'zh-Hant', 'zh-Hans'])
   for (const language of ['ja', 'ko', 'es', 'fr', 'de', 'pt-BR', '']) expect(words(flight({}, { language }), at(170))).toContain('1/3 stops')
   for (const request of ['メモを共有できるようにして', '메모를 공유할 수 있게 해 줘', 'compartir las notas']) {
-    expect(announcement(request).label).toBe('Captain Bright')
+    expect(announcement(request).label).toBe('Captain')
   }
   expect(words(flight({}, { language: 'zh-TW' }), at(170))).toContain('站')
   expect(words(flight({ stops: [{ name: 'share', state: 'skipped' }] }, { language: 'en' }), at(170))).toContain('✕ share (skipped)')
@@ -204,7 +207,7 @@ test('from the run to the landing, until the person who saw it writes', async ($
   expect(await shows(/✈/, { ...LINE, text: '1\n2\n3\n4\n5' })).toBe(false)
 
   const spinner = await $.ui.mount({ plugin: 'autopilot', component: 'Spinner', surface: 'terminal', props: { word: 'Baking', message: null, suffix: '…', mode: 'thinking' } } as never)
-  expect((seen as { word?: string }).word).toContain('Jack')
+  expect((seen as { word?: string }).word).toContain('Developer')
   await spinner.unmount()
 
   isFailing = true
