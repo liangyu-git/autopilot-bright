@@ -93,7 +93,8 @@ COMPOUND = re.compile(r"(?:if|for|while|until|case|select|function|env|xargs|eva
 
 def split(command):
     """The single commands in a Bash input, each as a list: as written, then without what stands before
-    it. None when the input cannot be taken apart here."""
+    it. Without where its output goes, which Claude Code judges for itself. None when the input cannot be
+    taken apart here."""
     heredoc = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n(.*?)^\s*\3$", re.S | re.M)
     if any(not m.group(2) and re.search(r"\$\(|`", m.group(4)) for m in heredoc.finditer(command)):
         return None
@@ -103,7 +104,7 @@ def split(command):
         return None
     out = []
     for part in re.findall(pieces, command):
-        part = part.strip()
+        part = re.sub(r"(%s)|\s*[\d&]?>>?\s*(?:%s|[^\s'\"])+" % (QUOTED, QUOTED), lambda m: m.group(1) or "", part).strip()
         if part.startswith("("):
             part = part[1:].strip()
         if part.endswith(")") and "(" not in part:
@@ -191,7 +192,8 @@ def permissions(root):
 
 
 # Claude Code runs these without asking, in the folders it works in.
-READ_ONLY = re.compile(r"(ls|cat|echo|pwd|head|tail|grep|find|wc|which|diff|stat|du|cd|true|test|\[)(\s|$)")
+READ_ONLY = re.compile(r"(ls|cat|echo|pwd|head|tail|grep|find(?!.*\s-(delete|rm|exec|ok|fprint|fls))|wc|which|diff|stat|du|cd|true|test|\[)"
+                       r"(\s|$)", re.S)
 
 
 def rule_stop(rules, command):
@@ -208,7 +210,8 @@ def rule_stop(rules, command):
     if ways is not None and all(any(READ_ONLY.match(way) or any(p is not False and covers(p, way) for p in patterns)
                                     for way in one) for one in ways):
         return None
-    return {"hook": "no allow rule", "decision": "ask", "reason": "add one with config.py permissions --apply"}
+    return {"hook": "no allow rule", "decision": "ask", "reason": "config.py permissions --apply adds the rules; it gives none "
+            "for what deletes, or runs whatever it is handed"}
 
 
 def bash_hooks(root):

@@ -132,6 +132,11 @@ INSTALLING = re.compile(r"\b(pip3?|npm|pnpm|yarn|bun|uv|poetry|gem|bundle|compos
                         r"(?:-\S+\s+)*(install|ci|add|sync|require|update)(?=\s|$)")
 
 
+# What fetches a program and runs it unseen, whatever its name says.
+RUNS_A_DOWNLOAD = re.compile(r"\b(curl|wget)\b.*\|(.*[\s/])?((ba|z|da|k)?sh|python[\d.]*|node|perl|ruby)(\s|$)"
+                             r"|\b((ba|z|da|k)?sh|eval|source)\b.*(<\(|\$\(|`)\s*(curl|wget)\b", re.S)
+
+
 def only_installs(step):
     return all(INSTALLING.search(part) for part in re.split(r";|&&|\|\|", step) if part.strip())
 
@@ -139,7 +144,7 @@ def only_installs(step):
 def is_check(step):
     """Whether a CI step tests, checks or lints; installs, builds and packaging are CI's own business."""
     return bool(re.search(r"\b((py|vi|unit)?tests?|check|verify|lint|audit|rspec|phpunit|jest|tox|nox|eslint|tsc|mypy|cypress run)\b", step)
-                and not only_installs(step) and not re.match(r"^[\"']?(\./)?(dist|build|out)/", step))
+                and not only_installs(step) and not RUNS_A_DOWNLOAD.search(step) and not re.match(r"^[\"']?(\./)?(dist|build|out)/", step))
 
 
 def ci_run_steps(root):
@@ -217,7 +222,7 @@ def documented_checks(root, rules_text):
                r"(?:submit|open|send|push|commit|merg|a pull request|a PR|review)")
     for cmd in re.findall(pattern, rules_text):
         cmd = cmd.strip()
-        if cmd and cmd not in found and "<" not in cmd:
+        if cmd and cmd not in found and "<" not in cmd and not RUNS_A_DOWNLOAD.search(cmd):
             found.append(cmd)
     return found
 
