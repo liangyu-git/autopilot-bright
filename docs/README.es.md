@@ -25,7 +25,7 @@ Un pequeño equipo planifica, desarrolla, revisa y prueba. Al volver encuentras 
 
 - **Sigue las costumbres de tu repositorio**: tu formato de commits, tus nombres de ramas, tus pruebas y tu CI.
 - **No pregunta nada por el camino.** El equipo decide, y el pull request enumera cada decisión, empezando por las que conviene revisar.
-- **Solo fusiona si se lo pides, y nunca despliega ni gasta dinero.** Nunca toca los archivos que tienes abiertos.
+- **Solo fusiona, despliega o gasta dinero si tú lo autorizas.** Nunca toca los archivos que tienes abiertos.
 
 ## Instalación
 

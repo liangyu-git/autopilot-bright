@@ -3,7 +3,7 @@
 The details behind the [README](../README.md).
 
 - [The team](#the-team)
-- [What it will never do](#what-it-will-never-do)
+- [What it does only with your yes](#what-it-does-only-with-your-yes)
 - [Setting up](#setting-up)
 - [What each run does](#what-each-run-does)
 - [The plane, in detail](#the-plane-in-detail)
@@ -33,11 +33,18 @@ Roles go by their job. To give them names, say so to `init`: `/autopilot:init ca
 
 When a step would ask you something, the role that owns that kind of decision decides, and the decision goes into the run's decisions log. The pull request lists every decision, the ones a person should confirm first.
 
-## What it will never do
+## What it does only with your yes
 
-- Merge without your yes. It asks at the end of a run and merges only the pull request you said yes to (or, with `merge.policy` set to `after-ci`, when you said so for that run).
-- Deploy, or push to your base branch. Pull requests open as drafts and become ready for review once they are verified.
-- Spend money: no API keys, no metered calls, no real paid jobs.
+A run that needs one of these asks at its start, while you are still there, once for everything. Say yes in your own words at any time and the run goes on with it; the pull request lists what you allowed. What turns up later is left out, the rest is finished, and the report asks.
+
+- Merge. It asks at the end of a run and merges only the pull request you said yes to. You can also say so beforehand: "merge it when CI is green".
+- Deploy, push to your base branch, use production data or an account of yours. Pull requests open as drafts and become ready for review once they are verified.
+- Spend money: metered calls, real paid jobs. With your yes it makes as few as prove the work, and the report says how many.
+
+For paid calls and deploys the answer can be kept for the project: `paid_calls` and `deploy` are `ask`, `allowed` or `never`.
+
+And what it does not do:
+
 - Guess an API it has no source for. It skips that part and says so.
 - Change your repository's hooks or shared settings, or bypass a guard.
 - Touch your own checkout: every task has its own git worktree, removed when the pull request is verified.
@@ -98,7 +105,8 @@ Once a day in each project, the start of a run also looks on GitHub whether a ne
 | `user`, `base_branch`, `branch_template`, `fix_branch_template` | Whose branches, from which branch, and what they are called |
 | `language` | What autopilot speaks when a command comes without words of yours; otherwise it follows what you write. Yours alone, never in the shared profile |
 | `commit` | Commit format, sections, examples, and whether an AI trailer is allowed |
-| `merge` | The merge `method`, and the `policy`: `ask` (after your yes to the question in the report), or `after-ci` (once CI is green, for runs where you said so) |
+| `merge` | The merge `method`, and the `policy`: `ask` (the question comes in the report), or `after-ci` (it comes at the start, and the run merges once CI is green) |
+| `paid_calls`, `deploy` | `ask` (a run asks at its start when it needs one), `allowed`, or `never` (left out without a question) |
 | `pr` | Draft, language, title suffix, template, and who to mention for which area |
 | `rules_files` | The repository's own rules, read before every run |
 | `verify` | The checks a run must pass: name, folder and command |

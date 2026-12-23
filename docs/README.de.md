@@ -25,7 +25,7 @@ Ein kleines Team plant, entwickelt, prüft und testet. Wenn du zurückkommst, wa
 
 - **Es hält sich an die Regeln deines Repositorys**: an dein Commit-Format, deine Branch-Namen, deine Tests und deine CI.
 - **Unterwegs stellt es keine Fragen.** Das Team entscheidet, und der Pull Request führt jede Entscheidung auf, angefangen mit denen, die einen Blick wert sind.
-- **Es mergt nur, wenn du es sagst, deployt nie und gibt nie Geld aus.** Es fasst nie die Dateien an, die du geöffnet hast.
+- **Es mergt, deployt und gibt Geld aus nur, wenn du es sagst.** Es fasst nie die Dateien an, die du geöffnet hast.
 
 ## Installation
 

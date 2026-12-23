@@ -25,7 +25,7 @@ Une petite équipe planifie, développe, relit et teste. À votre retour, une pu
 
 - **Il suit les usages de votre dépôt** : votre format de commit, vos noms de branches, vos tests et votre CI.
 - **Il ne pose aucune question en route.** L’équipe décide, et la pull request liste chaque décision, en commençant par celles qui méritent un coup d’œil.
-- **Il ne fusionne que si vous le lui demandez, ne déploie jamais et ne dépense jamais d’argent.** Il ne touche jamais aux fichiers que vous avez ouverts.
+- **Il ne fusionne, ne déploie et ne dépense d’argent que si vous l’y autorisez.** Il ne touche jamais aux fichiers que vous avez ouverts.
 
 ## Installation
 
