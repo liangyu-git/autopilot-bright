@@ -6,6 +6,8 @@
                                                [--asked]  with `stopped`: the user asked for it
     sh run tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
                                                [--replaces D-2]  that one needs no confirming any more
+    sh run tickets.py confirm [--run S]        the decisions that wait for the user, in full; every run of this session
+    sh run tickets.py confirm [--run S] D-1,D-3|all    the user agreed with them: they wait no more
     sh run tickets.py allow [--run S] --text WHAT [--limit HOW MUCH]   the user's yes to what is theirs to allow
     sh run tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
     sh run tickets.py mark [--run S] ID draft|ready|in-progress|review|done|blocked|skipped [--note N]
@@ -47,7 +49,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import flight  # noqa: E402
-from common import (TEAM, common_dir, current_branch, emit, load_profile, member, read_json,  # noqa: E402
+from common import (TEAM, common_dir, current_branch, emit, load_profile, main_root, member, read_json,  # noqa: E402
                     repo_root, run_of_branch, slug, write_json)
 
 STATUSES = ("draft", "ready", "in-progress", "review", "done", "blocked", "skipped")
@@ -158,14 +160,17 @@ def show_flight(state, path, is_new=False):
 
 ROW = re.compile(r"^\| (D-\d+) .*\| \*\*yes\*\* \|$", re.M)
 SUPERSEDES = re.compile(r"\b(?:supersedes|replaces)((?:[ ,]+(?:and )?D-\d+)+)", re.I)
+AGREED = "Agreed with "  # a row of its own: what is in the log already is never changed
+CONFIRMED = re.compile(r"^\| D-\d+ \| User \| %s([D\d, -]+) \|" % AGREED, re.M)
 
 
 def to_confirm(path):
-    """The decisions that still wait for a person, by their numbers: marked for review and not replaced since."""
+    """The decisions that still wait for a person, by their numbers: marked for review, and neither replaced nor
+    confirmed since."""
     log = path / "decisions.md"
     text = log.read_text(encoding="utf-8") if log.is_file() else ""
-    replaced = {d for m in SUPERSEDES.finditer(text) for d in re.findall(r"D-\d+", m.group(1))}
-    return [d for d in ROW.findall(text) if d not in replaced]
+    settled = {d for pattern in (SUPERSEDES, CONFIRMED) for m in pattern.finditer(text) for d in re.findall(r"D-\d+", m.group(1))}
+    return [d for d in ROW.findall(text) if d not in settled]
 
 
 def slugify(text):
@@ -307,14 +312,19 @@ def cell(text):
 
 
 def log_decision(path, who, text, why, instead, review, replaces=()):
+    n = add_row(path, who, text, why, instead, review, replaces)
+    show_flight(load(path), path)
+    print("D-%d" % n)
+
+
+def add_row(path, who, text, why, instead, review, replaces=()):
     log = path / "decisions.md"
     text = one_line(text) + (" (replaces %s)" % ", ".join(replaces) if replaces else "")
     n = len(re.findall(r"^\| D-\d+ ", log.read_text(encoding="utf-8"), re.M)) + 1
     with open(log, "a", encoding="utf-8") as f:
         f.write("| D-%d | %s | %s | %s | %s | %s |\n" % (
             n, who, cell(text), cell(why), cell(instead), "**yes**" if review else "no"))
-    show_flight(load(path), path)
-    print("D-%d" % n)
+    return n
 
 
 def cmd_decide(a):
@@ -326,6 +336,64 @@ def cmd_decide(a):
     if [d for d in replaces if d not in known]:
         raise SystemExit("--replaces takes decisions that are there (%s), not %s" % (", ".join(known) or "none yet", a.replaces))
     log_decision(path, member(load_profile(required=False), a.by), a.text, a.why, a.instead, a.review, replaces)
+
+
+def records_of(name):
+    """Where a run's records are now, from any folder of the clone: in its worktree while it is open, else what this
+    machine kept. None when only its pull request has them."""
+    from task import run_folders, worktree_dir
+    profile, root = load_profile(), main_root()
+    marker = read_json(marker_path(name)) or {}
+    places = (Path(marker.get("run") or "/nowhere"), *run_folders(profile, root, worktree_dir(profile, root) / name, name))
+    return next((p for p in places if (p / "decisions.md").is_file()), None)
+
+
+def asked_about(name):
+    """The runs a word about decisions is about: the named one; else those the strip of this session counts; else the
+    one of this branch; else every open one."""
+    if name:
+        return [slug(name)]
+    here = run_of_branch(runs_dir(), current_branch())
+    return flight.counted() or ([here.name] if here else sorted(f.stem for f in marker_path("x").parent.glob("*.json")))
+
+
+def cmd_confirm(a):
+    """Lists or settles. It takes no run over: the user may say it in another window, and after the end."""
+    found = {name: records_of(name) for name in asked_about(a.run)}
+    if a.run and not any(found.values()):
+        raise SystemExit("this machine has no records of a run %s: its pull request lists the decisions. Nothing counts them any "
+                         "more; what the user wants otherwise is a change of that pull request" % slug(a.run))
+    waits = {name: to_confirm(path) for name, path in found.items() if path}
+    if not a.run and not any(waits.values()):
+        kept = sorted(f.parent.name for f in (common_dir() / "autopilot" / "runs").glob("*/decisions.md") if to_confirm(f.parent))
+        print("No decision waits for the user" + (
+            " in a run that is open. In a run that is over: %s. When they mean that one, name it with --run" % ", ".join(kept) if kept else ""))
+        return
+    if not a.ids:
+        for name, open_ids in waits.items():
+            for row in re.findall(r"^\| (D-\d+) \| (.*) \|$", (found[name] / "decisions.md").read_text(encoding="utf-8"), re.M):
+                if row[0] in open_ids:
+                    by, text, why, instead, _ = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", row[1])]
+                    print("%s of run %s, by %s\n  decided: %s\n  why: %s\n  instead of: %s" % (
+                        row[0], name, by, text, why or "-", instead or "-"))
+        print("Nothing stands still for them, and the user need not answer. When they agree, record it: tickets.py confirm --run <slug> "
+              "<ids, or all>" if any(waits.values()) else "No decision waits for the user")
+        return
+    is_all = a.ids.lower() == "all"
+    if not is_all and len([w for w in waits.values() if w]) > 1:
+        raise SystemExit("several runs have decisions that wait (%s): name the run with --run" % ", ".join(n for n, w in waits.items() if w))
+    asked = ["D-" + re.sub(r"^D-?", "", i.upper()) for i in ids(a.ids)]
+    for name, open_ids in waits.items():
+        known = re.findall(r"^\| (D-\d+) ", (found[name] / "decisions.md").read_text(encoding="utf-8"), re.M)
+        if not is_all and (open_ids or len(waits) == 1) and [d for d in asked if d not in known]:
+            raise SystemExit("confirm takes decisions that are there (%s), or all; not %s" % (", ".join(known) or "none yet", a.ids))
+        agreed = [d for d in open_ids if is_all or d in asked]
+        if agreed:
+            add_row(found[name], "User", AGREED + ", ".join(agreed), "the user said so", "", False)
+            flight.count(name, len(to_confirm(found[name])))
+        left = to_confirm(found[name])
+        print("%s: %s; %s" % (name, "confirmed " + ", ".join(agreed) if agreed else "none of these waited any more",
+                              "still waiting: " + ", ".join(left) if left else "none is left"))
 
 
 def cmd_allow(a):
@@ -503,6 +571,9 @@ def main():
     p.add_argument("--instead", default="")
     p.add_argument("--review", action="store_true")
     p.add_argument("--replaces", default="", metavar="D-2", help="earlier decisions this one takes the place of")
+    p = sub.add_parser("confirm")
+    p.add_argument("--run")
+    p.add_argument("ids", nargs="?", default="", metavar="D-1,D-3|all")
     p = sub.add_parser("allow")
     p.add_argument("--run")
     p.add_argument("--text")

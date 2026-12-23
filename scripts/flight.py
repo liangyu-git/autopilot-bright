@@ -238,6 +238,25 @@ def touch(state, stories, waiting, is_new=False):
     quietly(begin)
 
 
+def counted():
+    """The runs whose decisions the strip of this session counts."""
+    path = flight_file()
+    return list(((read_json(path) if path and path.is_file() else None) or {}).get("runs") or [])
+
+
+def count(slug, waiting):
+    """The user agreed with decisions of a run, in whatever window, maybe after its end: only the number changes."""
+    def edit():
+        for path in folder().glob("*.json"):
+            with locked(path):
+                flight = read_json(path)
+                if flight and slug in (flight.get("runs") or {}):
+                    flight["runs"][slug]["waiting"] = waiting
+                    flight["view"]["waiting"] = sum(r["waiting"] for r in flight["runs"].values())
+                    write_json(path, flight)
+    quietly(edit)
+
+
 def route(stops, language):
     """A list of bugs, before the first is fixed: [(run slug, name)]."""
     def edit(flight):

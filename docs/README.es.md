@@ -104,7 +104,7 @@ En aproximadamente medio minuto aparece un avión encima de tu línea de estado.
 Una fila encima de tu propia línea de estado, solo mientras hay un trabajo en curso:
 
 ```
-🛫 ━━━━● exportar ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ importar ────○ compartir ────🏁  1/3 stops  🔔 2 to confirm later
+🛫 ━━━━● exportar ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ importar ────○ compartir ────🏁  1/3 stops  🔔 2 to look at: type “decisions”
 ```
 
 | Ves | Significa |
@@ -113,7 +113,7 @@ Una fila encima de tu propia línea de estado, solo mientras hay un trabajo en c
 | turbulence | Falló una comprobación y se está corrigiendo el problema. |
 | holding | El pull request está abierto y espera a la CI, o comprueba que no empiecen más verificaciones. |
 | `✕` (skipped) | Esta parte necesita algo de ti. El resto siguió adelante, y el informe dice qué tienes que aportar. |
-| `🔔` | Decisiones del equipo que quizá quieras confirmar. El trabajo no se detiene por ellas; el informe las enumera con los mismos números. |
+| `🔔` | Decisiones del equipo que quizá quieras mirar. El trabajo no se detiene por ellas. Escribe «decisions» para verlas; di cuáles te parecen bien y el número baja. El informe las enumera con los mismos números. |
 | paused | Lo interrumpiste tú o hubo un error. Escribe `continúa`. |
 | stopped, needs you | No puede seguir sin ti. El motivo aparece al lado, y el informe te da la línea que debes escribir. |
 

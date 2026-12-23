@@ -102,7 +102,7 @@ This starts a run. Within about half a minute a plane appears above your status 
 One row above your own status line, only while a run is open:
 
 ```
-🛫 ━━━━● export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ import ────○ share ────🏁  1/3 stops  🔔 2 to confirm later
+🛫 ━━━━● export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ import ────○ share ────🏁  1/3 stops  🔔 2 to look at: type “decisions”
 ```
 
 | You see | It means |
@@ -111,7 +111,7 @@ One row above your own status line, only while a run is open:
 | turbulence | A check failed and is being fixed. |
 | holding | The pull request is open and waits for CI, or makes sure that no more checks start. |
 | `✕` (skipped) | This part needs something from you. The rest flew on, and the report says what it needs from you. |
-| `🔔` | Decisions the team made and you may want to confirm. The run does not wait for them; the report lists them under the same numbers. |
+| `🔔` | Decisions the team made that you may want to look at. The run does not wait for them. Type “decisions” to see them; say which are fine and the number goes down. The report lists them under the same numbers. |
 | paused | You interrupted it, or an error did. Type `continue`. |
 | stopped, needs you | It cannot go on without you. The reason is shown beside it, and the report gives the line to type. |
 
