@@ -38,7 +38,7 @@ The user may never have used this. Before the first command of the scan, one sho
   the lines to type (`cd <the project's folder>`, `claude`, `/autopilot:init`);
 - **what happens**: reading how the project works (nothing is changed), one screen of questions
   where every recommended answer is fine, a check of this machine, then the first flight;
-- **what stays theirs**: nothing is merged or deployed, and their own files stay as they are.
+- **what stays theirs**: nothing is merged or deployed and no money is spent without their yes, and their own files stay as they are.
 
 On a re-run (a profile exists) skip the welcome.
 
@@ -79,7 +79,7 @@ One compact table, one row per item: what autopilot will do, where it came from,
 for confidence (`✓` high, `?` medium or low). Items:
 
 base branch · branch names · bug-fix branch names · commit format (style, sections, AI trailers)
-· merge method and policy · PR (draft, language, title suffix, template) · verification
+· merge method and policy · paid calls and deploys (`ask`: a run asks at its start when it needs one; `allowed`; `never`) · PR (draft, language, title suffix, template) · verification
 commands · CI (wait for checks, CI command) · task worktree folder, files copied in, setup
 commands · docs to keep current · run records (in the pull request, or only on this machine: the default for a
 public repository, because PRDs and decisions would be readable by everyone, and where GitHub did not say who

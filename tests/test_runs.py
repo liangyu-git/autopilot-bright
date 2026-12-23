@@ -130,7 +130,7 @@ class WhichRunTest(RunTestCase):
         self.assertTrue(self.start("login")["resumed"])
 
 
-class WhichSessionTest(RunTestCase):
+class SessionTestCase(RunTestCase):
     def marker(self, slug="login"):
         return json.loads((self.repo.root / ".git/autopilot/active" / (slug + ".json")).read_text())
 
@@ -141,6 +141,8 @@ class WhichSessionTest(RunTestCase):
         event = {"session_id": session, "cwd": str(self.repo.root)}
         return self.repo.script("hooks.py", name, stdin=json.dumps(event)).stdout.strip()
 
+
+class WhichSessionTest(SessionTestCase):
     def test_a_run_follows_the_session_that_works_on_it(self):
         self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
         path = Path(self.start("login")["path"])
@@ -209,6 +211,31 @@ class WhichSessionTest(RunTestCase):
         self.t("new", "--slug", "login", "--mode", "quick", "--request", "x")
         self.assertIn("autopilot run `login`", self.hook(name, "s-1"))
         self.assertEqual(self.hook(name, "s-2"), "")
+
+
+class AllowedTest(SessionTestCase):
+    """The user's yes: kept with the run, and the run goes on."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
+        self.t("new", "--slug", "login", "--mode", "quick", "--request", "x")
+
+    def test_a_yes_is_kept_where_a_compaction_cannot_lose_it(self):
+        self.assertNotIn("allowed", self.hook("stop", "s-1"))
+        self.t("allow", "--stdin", stdin="text: paid image calls\nlimit: 3 images\n")
+        self.t("allow", "--text", "deploy to staging")
+        for hook in ("stop", "where"):
+            self.assertIn("has allowed in this run: paid image calls (limit: 3 images); deploy to staging.", self.hook(hook, "s-1"))
+        self.assertEqual([a["text"] for a in json.loads(self.t("show"))["allowed"]], ["paid image calls (limit: 3 images)", "deploy to staging"])
+        self.assertIn("| D-1 | User | Allowed: paid image calls (limit: 3 images) |",
+                      (self.repo.root / ".autopilot/runs/login/decisions.md").read_text())
+        self.t("stage", "build", "--next", "x")
+        self.assertEqual(len(self.marker()["allowed"]), 2)
+
+    def test_a_yes_after_the_end_leads_back_into_the_run(self):
+        self.assertIn("task.py start login", self.t("stage", "stopped", "--note", "needs a paid call"))
+        self.assertIn("task.py start login", self.refused("tickets.py", "allow", "--text", "a paid call"))
 
 
 class SlugTest(RunTestCase):

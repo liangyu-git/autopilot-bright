@@ -18,7 +18,7 @@ if "AUTOPILOT_PATH" in os.environ:  # set by `run`: what uv changed is for this 
     if not os.environ["VIRTUAL_ENV"]:
         del os.environ["VIRTUAL_ENV"]
 
-PROFILE_VERSION = 2  # 2: only the names and icons a person chose are in `team`
+PROFILE_VERSION = 3  # 2: only the names and icons a person chose are in `team`; 3: "never" is an answer, see read_profile()
 SHARED_PROFILE = Path(".autopilot") / "profile.json"  # committed, for the whole team
 LOCAL_PROFILE = Path("autopilot") / "profile.json"  # inside the git common dir: every
 # worktree of the clone sees it, and git never commits it
@@ -162,6 +162,9 @@ def read_profile(path):
         for role, entry in profile["team"].items():
             if isinstance(entry, dict) and entry.get("name") == OLD_NAMES.get(role):
                 entry.pop("name", None)
+    if profile.get("version", 1) < 3:
+        # Until 0.6 "never" was the only value and nobody was asked: it is no answer of the user's.
+        profile.update({key: "ask" for key in ("paid_calls", "deploy") if profile.get(key) == "never"})
     return profile
 
 

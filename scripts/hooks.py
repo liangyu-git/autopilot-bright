@@ -133,12 +133,18 @@ def stop(event):
             "`sh <plugin>/scripts/run tickets.py stage stopped --stdin` and a line `note: <why>` (a quoted heredoc) "
             "(in the task worktree {worktree}), then report."
         ).format(**{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")})
+        reason += allowed(data)
         if tasks:
             reason += (" Still running in the background: %s. That is nothing the run can wait for: stop what you started "
                        "yourself and need no longer (a dev server after its screenshots)." % "; ".join(
                            str(t.get("command") or t.get("description") or t.get("type"))[:200] for t in tasks))
         print(json.dumps({"decision": "block", "reason": reason}))
         return
+
+
+def allowed(data):
+    """What the user said yes to in this run: the conversation may have lost it."""
+    return " The user has allowed in this run: %s." % "; ".join(data["allowed"]) if data.get("allowed") else ""
 
 
 def where(event):
@@ -157,7 +163,7 @@ def where(event):
             "Its state is on disk: run folder {run}, task worktree {worktree}. Re-read the "
             "skill's rules file and `sh <plugin>/scripts/run tickets.py show` in the worktree "
             "before the next step; do not redo finished stages.".format(
-                **{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")}))
+                **{k: data.get(k, "") for k in ("slug", "mode", "stage", "next", "run", "worktree")}) + allowed(data))
     if lines:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                                  "additionalContext": "\n".join(lines)[:9000]}}))

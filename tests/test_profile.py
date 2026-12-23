@@ -65,6 +65,19 @@ class NewSettingTest(ProfileCase):
             self.assertIn(words, out.stderr)
 
 
+class TheirsToAllowTest(ProfileCase):
+    def test_a_never_that_nobody_chose_is_a_question_now(self):
+        self.repo.setup_profile()
+        self.assertEqual((self.get("paid_calls"), self.get("deploy")), ("ask", "ask"))
+        self.change(self.local, lambda p: p.update(version=2, paid_calls="never", deploy="never"))
+        self.assertEqual((self.get("paid_calls"), self.get("deploy")), ("ask", "ask"))
+        self.write("--from", "profile", deploy="never")
+        self.assertEqual((self.get("paid_calls"), self.get("deploy")), ("ask", "never"), "from here on it is an answer")
+        self.write("--from", "profile", paid_calls="allowed")
+        self.assertEqual((self.get("paid_calls"), self.get("deploy")), ("allowed", "never"))
+        self.assertIn("paid_calls must be", self.write("--from", "profile", check=False, paid_calls="yes").stderr)
+
+
 class TeamProfileTest(ProfileCase):
     def setUp(self):
         super().setUp()

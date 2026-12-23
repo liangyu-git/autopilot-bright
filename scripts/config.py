@@ -154,8 +154,9 @@ def defaults(scan):
         "token_saver": {"compact_at_percent": 50},
         # The row above the status line. words: phrases for a language the plugin does not bring.
         "flight": {"enabled": True, "motion": True, "language": None, "words": {}},
-        "deploy": "never",
-        "paid_calls": "never",
+        # Theirs to allow: "ask" when a run needs it, "allowed" always, "never" without a question.
+        "deploy": "ask",
+        "paid_calls": "ask",
         "notes": "",
     }
 
@@ -231,6 +232,9 @@ def problems(p):
     words = flight.get("words") or {}
     if not isinstance(words, dict) or any(not isinstance(w, str) for w in words.values()):
         out.append("flight.words must be a map of phrase to text")
+    for key in ("deploy", "paid_calls"):
+        if p.get(key) not in (None, "ask", "allowed", "never"):
+            out.append(key + " must be ask, allowed or never")
     if p.get("icons") not in (None, "emoji", "ascii"):
         out.append("icons must be emoji or ascii")
     return out

@@ -33,6 +33,7 @@ architect decide when a question of theirs comes up.
 - When the request turns out to need a PRD-sized decision (a new area, several screens, a data
   model), build what is safely in scope, list the rest under **Not done**, and say in the report
   that `full` fits it.
+- Ask now for what only the user can allow (rules §6): they are still there. Nothing of that kind: no question.
 
 ## 3. Plan
 
