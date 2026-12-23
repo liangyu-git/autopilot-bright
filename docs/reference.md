@@ -47,16 +47,15 @@ And what it does not do:
 
 - Guess an API it has no source for. It skips that part and says so.
 - Change your repository's hooks or shared settings, or bypass a guard.
-- Touch your own checkout: every task has its own git worktree, removed when the pull request is verified.
+- Touch your own checkout: every task has its own git worktree, removed when the pull request is verified. Two exceptions, and neither changes work of yours that is not saved: when you ask for more on a branch you are looking at, your folder keeps its files but lets go of the branch, because git gives a branch to one folder only; and after a merge you said yes to, your folder is brought up to date and the merged branch deleted, unless you say `only merge`.
 
 ## Setting up
 
-Every project is set up once, by you: a run in a project without a setup stops and says so. `/autopilot:init` first asks which language you want, unless your own words, an earlier setup or Claude Code's language setting tell. Then it scans the repository and shows what it found. In the common case you answer one screen of four questions, each with a recommended answer:
+Every project is set up once, by you: a run in a project without a setup stops and says so. `/autopilot:init` first asks which language you want, unless your own words, an earlier setup or Claude Code's language setting tell. Then it scans the repository and shows what it found. A folder that is no git repository yet, or not on GitHub, can become one there: with your yes, `init` makes a private repository and a first commit, and helps you sign in. In the common case you answer one screen of two or three questions, each with a recommended answer:
 
-1. use the detected settings as shown, or review them;
-2. the branch names autopilot uses (for example `dev/{user}/autopilot-{slug}`);
-3. the roles by their job, or names you give them;
-4. whether to add the narrow permission rules that let runs go without prompts.
+1. use the detected settings, see every one of them first, or type what to change (branch names, names for the roles, where records are kept);
+2. whether to add the narrow permission rules that let runs go without prompts;
+3. only when it found no tests: how the project is tested. "Not yet" is an answer: the first run adds a first test.
 
 Then it checks the machine and offers to fix what is missing: the commit email, a GitHub account that can write here (for this project only, or the whole machine), a tool your tests need. It ends when runs can go, or says what is left.
 
@@ -69,12 +68,14 @@ Once a day in each project, the start of a run also looks on GitHub whether a ne
 - **`quick`**: its own worktree, a short plan, the change with its tests, every check you use, an independent review, screenshots when something visible changed, the pull request, CI.
 - **`full`**: a PRD with a critique, UX and technical design, epics and stories, every story built and reviewed, one whole review, one pull request. Feedback on that pull request runs in change mode: only what changed is planned and built again.
 - **`fix`**: for each bug a test that fails because of it, the root cause, the fix, a review, its own pull request. Bugs can be issue links or numbers, a label or a search, a pull request that adds bug documents, a Markdown list, or words. Bugs in different areas of the code are fixed side by side.
+- **`merge`**: merges the pull requests you name, one after the other: the commit message in your repository's format, a conflict with the one before solved, checked and tested by CI again. Then it deletes their branches and brings your folder up to date. Plain words (`merge #12`) start it too. Claude Code still asks you once per merge outside auto mode, because no rule of autopilot allows one.
 
 ## The plane, in detail
 
 - **A stop is a story** (a bug, in `fix`); one change without stories is a direct flight. The plane passes a stop only when the work is done; in between it only creeps on, because nobody knows how long a story takes.
-- **Turbulence**: a check failed and is being fixed. **Holding**: waiting for CI, with the time. **✕ (skipped)**: a part that needs something from you; the run flew on and the report says what to send. **🔔**: decisions the team made that a person should confirm; the run does not wait for them.
-- **Paused**: you interrupted it or an error ended the turn; it says what to type to go on.
+- **Turbulence**: a check failed and is being fixed. **Holding**: waiting for CI, with the time; once every check there has passed, it says that it only makes sure no more start (under a minute when every workflow of the repository has reported, else up to three). **✕ (skipped)**: a part that needs something from you; the run flew on and the report says what to send. **🔔**: decisions the team made that a person should confirm; the run does not wait for them.
+- **Paused**: you interrupted it, an error ended the turn, or you started Claude Code again on a run that was open; it says what to type to go on.
+- **Stopped, as you asked**: nothing is needed of you. Give the same request again to go on.
 - **Stopped, needs you**: it cannot go on without you. The reason is shown beside it, and the report gives the line to type. The run is over until you give the request again.
 - The line that animates while Claude works names who is at it: `💻 Developer · building · import…`.
 - **It waits for you.** After landing it stays until you have seen it and sent a message. When the window was in the background, the applause waits too.
@@ -90,7 +91,7 @@ Once a day in each project, the start of a run also looks on GitHub whether a ne
 | What | Where | In git? |
 |---|---|---|
 | Your answers (the profile) | `.git/autopilot/profile.json`, or `.autopilot/profile.json` to share with your team | only the shared one |
-| A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | yes, in the pull request; in a public repository, or when GitHub does not say, no: `.git/autopilot/runs/` keeps them (`commit_artifacts`) |
+| A run's PRD, design, epics, stories, decisions | `.autopilot/runs/<slug>/` on the task branch | no: `.git/autopilot/runs/` keeps them, and the pull request's text says what matters. With `commit_artifacts` `true` they are committed and stay in the project after the merge |
 | Task worktrees | `~/<repo>-autopilot/<slug>` | no |
 | Permission rules and the token saver from `init` | `.claude/settings.local.json` | no |
 | Open runs (for the keep-going and compaction hooks) | `.git/autopilot/active/` | no |
@@ -104,12 +105,13 @@ Once a day in each project, the start of a run also looks on GitHub whether a ne
 |---|---|
 | `user`, `base_branch`, `branch_template`, `fix_branch_template` | Whose branches, from which branch, and what they are called |
 | `language` | What autopilot speaks when a command comes without words of yours; otherwise it follows what you write. Yours alone, never in the shared profile |
-| `commit` | Commit format, sections, examples, and whether an AI trailer is allowed |
+| `commit` | Commit format, sections, examples, whether there is a text below the title (`body`: `useful` or `never`), and whether an AI trailer is allowed. `forbidden` also keeps AI and roles out of the text of pull requests |
 | `merge` | The merge `method`, and the `policy`: `ask` (the question comes in the report), or `after-ci` (it comes at the start, and the run merges once CI is green) |
 | `paid_calls`, `deploy` | `ask` (a run asks at its start when it needs one), `allowed`, or `never` (left out without a question) |
-| `pr` | Draft, language, title suffix, template, and who to mention for which area |
+| `pr` | Draft (`true`: until everything is verified; `"keep"`: until you mark it ready; `false`: never), language, title suffix, template, `pictures` (screenshots are uploaded to a ref of their own, `refs/autopilot/pictures/`, so that the pull request can show them; `false`: they stay on this machine), and who to mention for which area |
 | `rules_files` | The repository's own rules, read before every run |
 | `verify` | The checks a run must pass: name, folder and command |
+| `serve` | How the project shows its pages on this machine, for screenshots: folder, command and address |
 | `ci` | Whether to wait for the checks, a command of your own, the longest wait |
 | `worktree_dir`, `worktree_setup`, `worktree_copy` | Where tasks are built, what is installed there, which untracked files are copied in |
 | `docs_to_update` | Documents to keep in step with the code |
@@ -123,13 +125,15 @@ Once a day in each project, the start of a run also looks on GitHub whether a ne
 ## How a run stays unattended
 
 - Commands are written so a repository guard can see they are safe: pushes name their destination (`git push -q -u origin HEAD:<task branch>`), API reads are literal, pull request bodies come from files.
-- `init` and `doctor` run every command form through your repository's PreToolUse hooks and report the ones that would stop a run (`scripts/rehearse.py`).
-- Optional allow rules cover only reads, commits, pushes to autopilot's own branches, pull request commands, the plugin's scripts and your verify commands. Nothing that merges, and nothing that throws your work away: the plugin's scripts remove only a task's own worktree, and only when its work is pushed.
+- `init` and `doctor` run every command form through your repository's PreToolUse hooks and report the ones that would stop a run (`scripts/rehearse.py`). That covers the kinds of command autopilot uses; what a project needs beyond them may still ask. In Claude Code's auto mode that is rare, because Claude Code decides about such a command itself; in the other modes the run waits at it until you answer, so auto mode suits leaving the computer best.
+- When a prompt does come while a run is open and nobody answers, the terminal rings and its title says which run waits. The report says when that happened and for what, and `/autopilot:doctor` shows each command whole. In tmux the bell comes through, the title only with `allow-passthrough on`.
+- Screenshots go through one script (`scripts/look.py`) that opens only pages on this machine and files of the checkout, in a browser profile it throws away. The pictures are pushed beside your branches, never onto one, and only the text of the pull request points to them.
+- Optional allow rules cover only reads, commits, pushes to autopilot's own branches, pull request commands, editing in autopilot's own folders, starting your app (`serve`), the plugin's scripts and your verify commands; a test command that a run adds later joins them when you allowed your tests. No push to the base branch is among them, and three rules make Claude Code ask about pushes that only look like autopilot's own (two targets, a forced one, one that names the base branch after a colon). All of them hold in your own sessions in this project too. Nothing that merges, and nothing that throws your work away: the plugin's scripts remove only a task's own worktree, and only when its work is pushed.
 
 ## Staying on track, spending fewer tokens
 
 - **Keep going until done.** Like Claude Code's `/goal`, the plugin's Stop hook keeps the session that conducts a run working until the run is finished or hits a hard stop. It checks a file, not a model, so it costs no extra tokens. It gives up after `goal.max_continues` blocks without progress, and lets the session rest while a background command such as CI is running.
-- **Checkpoint every stage.** Each stage ends with its documents committed and the next step written into the run's state. Compaction can happen at any moment without losing anything: afterwards, and after `claude --continue`, the plugin tells the session which run, stage and next step it was on.
+- **Checkpoint every stage.** Each stage ends with its documents on disk and the next step written into the run's state. Compaction can happen at any moment without losing anything: afterwards, and after `claude --continue`, the plugin tells the session which run, stage and next step it was on.
 - **Compact early.** `init` sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50` in your local settings (turn it off with `token_saver.compact_at_percent: 0`), so long runs carry half the context. Claude Code does not let a plugin run `/compact` itself; compacting earlier is the documented way.
 - **Heavy work in subagents.** Each story's build, each review and each critique runs in a subagent that returns a short summary, so the conductor's context stays small.
 - **No terminal at all:** `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 claude -p "/autopilot:full <idea>" --permission-mode auto`. The setting lets Claude Code wait for a subagent that builds longer than ten minutes.

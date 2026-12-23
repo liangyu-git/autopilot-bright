@@ -13,7 +13,8 @@ const APPLAUSE_MS = 7000
 /** How long the landing must have stood before the person until their message puts it away. */
 const SEEN_MS = 3000
 const DAY_MS = 86_400_000
-const BEFORE_THE_FIX = ['setup', 'triage']
+/** While something is being built its own new test fails first, and that is the plan. */
+const TEST_FIRST = ['setup', 'triage', 'build', 'change']
 
 /** Where this clone keeps the flights, and the one of the session the person is in. */
 let folder: string | undefined
@@ -27,8 +28,14 @@ let isRough = false
 let request: string | undefined
 let isStill = false
 let isWorking = false
-/** The last turn ended by an interruption or an error. */
+/** The last turn ended by an interruption or an error, or this session was opened on a run nobody works on yet. */
 let isCut = false
+/** Whether an agent was at work when the agents were last looked at. */
+let hadAgents = false
+/** Whether that look already found none of them at work any more. */
+let isQuiet = false
+/** Whether a person sits at a terminal that can draw the strip. */
+let canDraw = false
 let timer: { cancel: () => void } | undefined
 
 const isOver = () => flight?.view.phase === 'landed' || flight?.view.phase === 'stopped'
@@ -73,6 +80,35 @@ const settle = async ($: EngineInterface) => {
   clear()
   file = current
   await load($)
+  // Until a turn starts, nothing goes on in a session that was just opened or resumed.
+  isCut = flight !== undefined && !isOver()
+}
+
+/** Finds the clone's flights; false outside a repository. */
+const locate = async ($: EngineInterface): Promise<boolean> => {
+  const git = await $.process.run(['git', 'rev-parse', '--git-common-dir'])
+  if (git.exitCode !== 0) return false
+  // Relative to the session's folder, or absolute in a worktree.
+  const own = git.stdout.trim()
+  folder = `${/^([\\/]|[A-Za-z]:)/.test(own) ? own : `${await $.session.cwd()}/${own}`}/autopilot/flights`
+  const motion = (await $.config.list()).find(row => /reduce.*motion/i.test(row.key))
+  isStill = motion?.value === true
+
+  return true
+}
+
+/** An agent that ends wakes Claude at once. One the person stopped (Ctrl-C) wakes nobody, and no event tells: with no
+ * agent at work and no turn since the look before, the run stands still until they write. */
+const watch = async ($: EngineInterface) => {
+  if (isWorking || isCut || isOver()) return
+  const agents = await $.agent.list()
+  if (agents.some(agent => agent.taskStatus === 'running' || agent.taskStatus === 'pending')) {
+    hadAgents = true
+    isQuiet = false
+  } else if (hadAgents) {
+    isCut = isQuiet
+    isQuiet = true
+  }
 }
 
 const step = async ($: EngineInterface) => {
@@ -82,6 +118,7 @@ const step = async ($: EngineInterface) => {
   if (tick % REREAD === 0) {
     await settle($)
     await load($)
+    await watch($).catch(() => undefined)
   }
   if (!flight) return $.ui.invalidate('ui.render')
   const focus = (await $.state.get({ plugin: 'engine', key: 'focus' } as const)).value
@@ -123,15 +160,11 @@ export const register: Register = on => {
     const started = await next(e)
     folder = file = undefined
     clear()
-    if (!e.isInteractive || e.surface !== 'terminal') return started
+    isCut = false
+    canDraw = e.isInteractive && e.surface === 'terminal'
+    if (!canDraw) return started
     try {
-      const git = await $.process.run(['git', 'rev-parse', '--git-common-dir'])
-      if (git.exitCode === 0) {
-        // Relative to the session's folder, or absolute in a worktree.
-        const own = git.stdout.trim()
-        folder = `${/^([\\/]|[A-Za-z]:)/.test(own) ? own : `${await $.session.cwd()}/${own}`}/autopilot/flights`
-        const motion = (await $.config.list()).find(row => /reduce.*motion/i.test(row.key))
-        isStill = motion?.value === true
+      if (await locate($)) {
         await settle($)
         if (flight) await fly($)
       }
@@ -144,16 +177,16 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
-    if (!folder) return ran
     try {
+      // The folder may have become a repository since the session started: init offers to make it one.
+      if (!folder && !(canDraw && e.command.includes('tickets.py') && (await locate($)))) return ran
       if (e.command.includes('tickets.py')) {
         await settle($)
         await load($)
         await fly($)
       }
       const check = flight?.checks.find(one => isRun(e.command, one))
-      // A bug's own test fails before the fix, and that is no turbulence.
-      if (flight && check !== undefined && ran.deny === undefined && !BEFORE_THE_FIX.includes(flight.view.stage)) {
+      if (flight && check !== undefined && ran.deny === undefined && !TEST_FIRST.includes(flight.view.stage)) {
         isRough = ran.isError === true
       }
     } catch {
@@ -164,7 +197,7 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) isCut = false
+    if (e.agentId === undefined) isCut = hadAgents = isQuiet = false
 
     return next(e)
   })
@@ -173,8 +206,14 @@ export const register: Register = on => {
   // died on an error is not, and nothing goes on until the person writes.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) isCut = e.reason !== 'answer'
+    const ended = await next(e)
+    // Whoever is at work now is known before the next look, should they be stopped right away.
+    if (e.agentId === undefined && flight && !isCut && !isOver()) {
+      const agents = await $.agent.list().catch(() => [])
+      hadAgents = agents.some(agent => agent.taskStatus === 'running' || agent.taskStatus === 'pending')
+    }
 
-    return next(e)
+    return ended
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -224,6 +263,8 @@ export const register: Register = on => {
       columns: e.props.columns - 4,
       isStill: isStill || flight.still,
       isRough,
+      isUnread: isCut && !isWorking,
+      isAlone: !isWorking,
       isPaused: (isCut || flight.resting === true) && !isWorking,
       isApplauded: seenAt !== undefined && now - seenAt <= APPLAUSE_MS,
     })

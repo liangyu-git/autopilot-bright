@@ -27,14 +27,14 @@
 
 ## 安裝
 
-你需要 [Claude Code](https://code.claude.com/docs)、git，以及已經用 `gh auth login` 登入的 [GitHub CLI](https://cli.github.com)。在 Claude Code 輸入：
+你需要 [Claude Code](https://code.claude.com/docs)、git，以及已經用 `gh auth login` 登入的 [GitHub CLI](https://cli.github.com)。你的專案要是 GitHub 上的 repository；如果還不是，`init` 可以幫你建立一個私人的，並帶你登入。在 Claude Code 輸入：
 
 ```
 /plugin marketplace add liangyu-git/autopilot-bright
 /plugin install autopilot@autopilot-bright
 ```
 
-裝好就能用，不用重新啟動。如果另一個視窗早已開著 Claude Code，在那裡輸入 `/reload-plugins`。
+接著 Claude Code 會問要裝在哪裡：選第一行 **Install for you**。裝好就能用，不用重新啟動。如果另一個視窗早已開著 Claude Code，在那裡輸入 `/reload-plugins`。
 
 接著每個專案設定一次。在終端機輸入：
 
@@ -49,7 +49,7 @@ claude
 /autopilot:init
 ```
 
-它會先問你要用哪種語言，再了解專案的工作方式，問你幾個問題（一個畫面就問完，全選建議的答案也可以），檢查你的電腦，最後給你一份簡短的引導和第一個指令，直接貼上就能用。它的程式靠 [uv](https://docs.astral.sh/uv) 執行，電腦沒有的話會問你要不要安裝。
+它會先問你要用哪種語言，再了解專案的工作方式，在一個畫面問你兩三個問題（全選建議的答案也可以），檢查你的電腦，最後給你一份簡短的引導和第一個指令，直接貼上就能用。它的程式靠 [uv](https://docs.astral.sh/uv) 執行，電腦沒有的話會問你要不要安裝。
 
 ## 第一次飛行
 
@@ -82,7 +82,7 @@ claude
 /autopilot:fix label:bug
 ```
 
-**改變主意。** 對 `full` 開的 pull request 提出意見，它會在原本的 pull request 上繼續做：
+**改變主意。** 直接在報告下面寫你想改什麼，它會更新同一個 pull request。之後才想到的話，寫上 pull request 編號，例如 `full` 開的這個：
 
 ```
 /autopilot:full PR #12: 也要能匯出成 CSV
@@ -93,6 +93,7 @@ claude
 | 指令 | 作用 |
 |---|---|
 | `/autopilot:status` | 顯示每項工作做到哪裡，以及還開著的 pull request。 |
+| `/autopilot:merge #12` | 合併它、刪除它的分支，並把你的資料夾更新到最新。直接說「`合併 #12`」也可以。 |
 | `/autopilot:doctor` | 檢查你不在時它能不能在這裡順利工作，並說明怎麼排除問題。 |
 | `/autopilot:init` | 更改你設定時的回答。 |
 
@@ -101,16 +102,16 @@ claude
 只有在工作進行時，你自己的狀態列上方才會多一行：
 
 ```
-🛫 ━━━━● 匯出 ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ 匯入 ────○ 分享 ────🏁  1/3 站  🔔 2 項等你確認
+🛫 ━━━━● 匯出 ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ 匯入 ────○ 分享 ────🏁  1/3 站  🔔 2 項等你回來確認
 ```
 
 | 你看到 | 意思 |
 |---|---|
 | `●` `○` | 一站是一個 story（用 `fix` 時是一個 bug）：● 已完成，○ 還沒到。 |
 | 亂流 | 有檢查沒過，正在修。 |
-| 盤旋 | Pull request 開好了，正在等 CI。 |
+| 盤旋 | Pull request 開好了，正在等 CI，或在確認沒有其他檢查。 |
 | `✕`（跳過） | 這部分需要你提供東西。其他部分會照常做完，報告會寫明要提供什麼。 |
-| `🔔` | 團隊已經做了、但你可能想確認的決定。工作不會因此停下來等你。 |
+| `🔔` | 團隊已經做了、但你可能想確認的決定。工作不會因此停下來等你；報告會用同樣的編號列出來。 |
 | 已暫停 | 你中斷了它，或發生錯誤。輸入「`繼續`」。 |
 | 已停下，需要你處理 | 要你處理才能繼續。原因就寫在後面，報告會寫明要輸入哪一行。 |
 
@@ -118,16 +119,17 @@ claude
 
 ## 回來、停止、繼續
 
-- **回來時**，報告一開始就寫需要你做的事，通常只有一件：決定要不要合併。
-- **要停止**，按 Esc，再輸入「`停止這次工作`」。之後再輸入一次同樣的要求，就會從停下的地方接著做。
-- **中斷之後**，輸入「`繼續`」。換了新的終端機，就在同一個資料夾用 `claude --continue` 開始。
+- **抵達時**，終端機會響一聲。報告一開始就寫需要你做的事，通常只有一件：決定要不要合併。
+- **要停止**，隨時輸入「`停止這次工作`」。之後再輸入一次同樣的要求，就會從停下的地方接著做。
+- **中斷之後**，輸入「`繼續`」。換了新的終端機，先進到專案的資料夾（`cd <你的專案>`），再用 `claude --continue` 開始。
 
 ## 遇到問題時
 
 | 狀況 | 怎麼做 |
 |---|---|
 | 它說這個專案還沒設定 | `/autopilot:init`，再給一次你的要求 |
-| 它停下來要求權限 | `/autopilot:doctor` |
+| 它說這裡不是 git repository，或沒有連到 GitHub | 在專案自己的資料夾輸入 `/autopilot:init`：它可以幫你把兩樣都設定好 |
+| 它停下來要求權限 | 回答之後就會繼續；沒有人回答時，終端機會發出提示聲。之後用 `/autopilot:doctor`，避免下次再停 |
 | 它無法開 pull request | `gh auth login`，用可以寫入這個 repository 的帳號 |
 | 沒看到飛機，但工作有在進行 | 先離開，再到終端機、在專案自己的資料夾依序執行 `claude update`、`claude --continue`。飛機會回來；如果工作停著，輸入「`繼續`」 |
 | 其他狀況 | `/autopilot:doctor`，還是不行就[回報問題](https://github.com/liangyu-git/autopilot-bright/issues) |
@@ -143,13 +145,14 @@ claude plugin marketplace update autopilot-bright
 claude plugin update autopilot@autopilot-bright
 ```
 
-重新啟動 Claude Code，再到每個專案輸入 `/autopilot:update`。要移除的話：
+重新啟動 Claude Code，再到每個專案輸入 `/autopilot:update`。要移除的話，先在每個專案輸入 `/autopilot:init 從這個專案移除 autopilot`：它會清掉自己加入的東西，並列出會留下的（分支、pull request、uv）。再到終端機輸入：
 
 ```
 claude plugin uninstall autopilot@autopilot-bright
+claude plugin marketplace remove autopilot-bright
 ```
 
-`init` 在各專案的 `.claude/settings.local.json` 加入的設定（權限規則和 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`）會留著；不需要的話，自己刪掉那幾行就好。
+如果沒先做這一步就移除 plugin，權限規則和 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` 會留在專案的 `.claude/settings.local.json`，autopilot 的紀錄會留在 `.git/autopilot`；兩者都可以自己刪掉。
 
 ## 更多
 

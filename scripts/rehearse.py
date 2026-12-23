@@ -46,8 +46,18 @@ def forms(profile, root):
         ("comment on a pull request", "gh pr comment 1 --body-file /tmp/autopilot-comment.md"),
         ("record a decision", "sh %s/run tickets.py decide --run example --by pm --stdin <<'END_OF_TEXT'\ntext: Example\nEND_OF_TEXT"
          % plugin),
+        ("write the diff for the reviewer", "git diff origin/%s...HEAD > %s/runs/example/tmp/review.diff" % (
+            base, (profile.get("output_dir") or ".autopilot").strip("/"))),
+        ("list the files", "git ls-files"),
+        ("add files to a commit", "git add -A"),
+        ("delete a file", "sh %s/run task.py remove example.txt" % plugin),
+        ("find a browser", "sh %s/run look.py find" % plugin),
+        ("take a screenshot", "sh %s/run look.py shot http://localhost:3000/ example.png --width 390 --script example.js" % plugin),
+        ("upload the screenshots", "sh %s/run task.py pictures example.png" % plugin),
         ("finish the task", "sh %s/run task.py finish example" % plugin),
     ]
+    if (profile.get("serve") or {}).get("run"):
+        out.append(("start the project's own server", profile["serve"]["run"]))
     for group in profile.get("verify") or []:
         cmd = group.get("run", "")
         if cmd:
@@ -66,9 +76,10 @@ def commit_example(profile):
     if style == "bracket-sections":
         sections = (profile.get("commit") or {}).get("sections") or ["what", "why", "how"]
         return "\n\n".join("[%s] Example %s" % (s, s) for s in sections)
+    body = "" if (profile.get("commit") or {}).get("body") == "never" else "\n\nWhy it changes."
     if style == "conventional":
-        return "feat: add example\n\nWhy it changes."
-    return "Add example\n\nWhy it changes."
+        return "feat: add example" + body
+    return "Add example" + body
 
 
 def matches_bash(matcher):
@@ -316,7 +327,7 @@ def main():
             print("[%s] %s" % (mark, r["purpose"]))
             for s in r["stops"]:
                 print("       %s by %s: %s" % (s["decision"], s["hook"].split("/")[-1].strip("\""), s["reason"][:200]))
-        print("unattended: %s" % ("no" if stopping else "yes"))
+        print("unattended: %s" % ("no" if stopping else "yes, for these kinds of command; one of the project's own beyond them may still ask"))
     sys.exit(1 if stopping else 0)
 
 

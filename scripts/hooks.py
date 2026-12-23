@@ -1,9 +1,15 @@
 """The plugin's Claude Code hooks. They read the hook input on stdin.
 
     sh run hooks.py stop           Stop: keep the session that conducts a run going until it
-                                    is done or stopped (the way /goal does, without a model call)
+                                    is done or stopped (the way /goal does, without a model call); then ring once
     sh run hooks.py where          SessionStart (compact, resume, fork): tell the session where its run was
+    sh run hooks.py open           SessionStart (startup, clear): tell the user that a run here is not finished
     sh run hooks.py pre-compact    PreCompact: say what the summary must keep
+    sh run hooks.py cut            Interrupt: the strip says that the run is paused, also after a restart
+    sh run hooks.py clicked        PermissionRequest: note what a person is asked about while a run is open
+    sh run hooks.py call           Notification (permission_prompt): the prompt has waited; ring, and say so in
+                                    the window's title
+    sh run hooks.py hold           PreToolUse (SendMessage): no message to a subagent while several runs are open
     sh run hooks.py told           PostToolUse (task.py start): show the user what start found;
                                     Claude, when only asked to, kept it for the final report
 
@@ -16,11 +22,12 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import load_profile, read_json, slug, write_json  # noqa: E402
-from messages import say  # noqa: E402
+from messages import Text, say  # noqa: E402
 from rehearse import split  # noqa: E402
 
 STOP_CAP = 40  # blocks per step before the gate lets go; a new stage or next step resets it
@@ -99,7 +106,22 @@ def awaited(event):
     return any(waits_for(task, profile) for task in tasks)
 
 
+def clear_up(event):
+    """The empty folder of a finished task, which its shell stood in until now."""
+    common = git_common_dir(event.get("cwd"))
+    profile = load_profile(event.get("cwd"), required=False) if common and (common / "autopilot").is_dir() else None
+    folder = Path((profile or {}).get("worktree_dir") or "/nowhere").expanduser()
+    if folder.is_dir() and any(folder.iterdir()):  # else nothing more is loaded: this runs at the end of every turn
+        from common import main_root
+        from task import sweep
+        sweep(profile, main_root(Path(event.get("cwd") or ".")))
+
+
 def stop(event):
+    try:
+        clear_up(event)
+    except (Exception, SystemExit):  # nothing waits for it
+        pass
     profile = None
     for marker, data in markers(event.get("cwd")):
         if not started_here(marker, data, event.get("transcript_path")):
@@ -127,8 +149,8 @@ def stop(event):
         reason = (
             "autopilot run `{slug}` ({mode}) is not finished: it is at stage `{stage}`. "
             "Next: {next} Run folder: {run}. Keep going without asking the user. "
-            "Only when the user has just asked to stop the run: record it with the command below, "
-            "note `the user stopped it`, and say that giving the request again picks it up. "
+            "Only when the user has just asked to stop the run: record it with "
+            "`sh <plugin>/scripts/run tickets.py stage stopped --asked`, and say that giving the request again picks it up. "
             "If a hard stop in the rules applies, record it first with "
             "`sh <plugin>/scripts/run tickets.py stage stopped --stdin` and a line `note: <why>` (a quoted heredoc) "
             "(in the task worktree {worktree}), then report."
@@ -140,6 +162,22 @@ def stop(event):
                            str(t.get("command") or t.get("description") or t.get("type"))[:200] for t in tasks))
         print(json.dumps({"decision": "block", "reason": reason}))
         return
+    ended()
+
+
+def ended():
+    """The report is there and the user may be in another room or window."""
+    import flight
+    view = flight.ring(SESSION)
+    if view:
+        what = "PR #%s" % view["pr"] if view.get("pr") else ", ".join(view["runs"])
+        text = Text("autopilot has arrived: %s", what) if view["phase"] == "landed" else Text("autopilot needs you: %s", what)
+        shout("\U0001F6EC " + say(text, view["language"]))
+
+
+def shout(title):
+    """A bell, and a title that is seen from another window."""
+    print(json.dumps({"terminalSequence": "\x1b]0;%s\x07\x07" % re.sub(r"[\x00-\x1f\x7f]", " ", title)}))
 
 
 def allowed(data):
@@ -169,6 +207,37 @@ def where(event):
                                                  "additionalContext": "\n".join(lines)[:9000]}}))
 
 
+def unfinished(event):
+    """A new session draws no strip for a run of another one, and the user would think that the work is gone."""
+    told, known, language = [], [], None
+    for _, data in markers(event.get("cwd")):
+        state = read_json(Path(data.get("run") or "") / "run.json") or {}
+        language = language or state.get("language")
+        wish = " ".join(str(state.get("request") or "").split())
+        told.append("- %s" % (wish[:79] + "\u2026" if len(wish) > 80 else wish or data.get("slug")))
+        known.append("`%s` (stage `%s`, task worktree %s)" % (data.get("slug"), data.get("stage"), data.get("worktree")))
+    common = git_common_dir(event.get("cwd"))
+    for f in sorted((common / "autopilot" / "runs").glob("*/run.json")) if common else []:
+        state = read_json(f) or {}
+        if state.get("stage") == "stopped":
+            known.append("`%s` (stopped before its end, not finished whatever its branch looks like; its records are in %s)" % (
+                state.get("slug"), f.parent))
+    if known and not told:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": left(known)}}))
+    if told:
+        lead = say("autopilot has work here that is not finished. Type \u201ccontinue\u201d to go on with it, unless another window is "
+                   "at it, or \u201cstop the run\u201d to end it:", language)
+        print(json.dumps({"systemMessage": "\n".join([lead] + told), "hookSpecificOutput": {
+            "hookEventName": "SessionStart", "additionalContext": left(known)}}, ensure_ascii=False))
+
+
+def left(known):
+    return ("Autopilot runs in this repository that are not finished, from other sessions: %s. Leave them alone until the user speaks of "
+            "them (\"where was I\", \"continue\"). When they say to go on: read <plugin>/references/rules.md, then "
+            "`sh <plugin>/scripts/run task.py start <slug>` takes the run over, and it goes on to its end as its skill says. <plugin> is %s."
+            % (", ".join(known), Path(__file__).resolve().parent.parent))[:9000]
+
+
 def mentions(transcript, text):
     try:
         with open(transcript, encoding="utf-8", errors="replace") as f:
@@ -194,6 +263,84 @@ def told(event):
         print(json.dumps({"systemMessage": "\n- ".join([lead] + started["tell_the_user"])}, ensure_ascii=False))
 
 
+def conducted(event):
+    """The open run this session works on: its marker's file and data, or None."""
+    return next(((f, data) for f, data in markers(event.get("cwd")) if data.get("session") == SESSION), None)
+
+
+def hold(event):
+    """Claude Code wakes a subagent in the folder where the conversation stands, and with several bugs side by side that is
+    another bug's. What it would commit there is on the wrong branch."""
+    if event.get("agent_id") or sum(data.get("session") == SESSION for _, data in markers(event.get("cwd"))) < 2:
+        return
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": (
+        "Several autopilot runs are open, and a message would wake this subagent in another run's folder. Wait for its report. "
+        "Then cd into its worktree and do the rest yourself, or start a new subagent from there.")}}))
+
+
+def early(event, is_any=False):
+    """Where a click is noted between the user's /autopilot command and the run it makes: nothing is open yet, and they
+    may have left already. None when the last thing they asked for was no run; `is_any`: nor other work of autopilot,
+    such as a merge."""
+    common = git_common_dir(event.get("cwd"))
+    if not common or not (common / "autopilot").is_dir():
+        return None
+    try:
+        with open(event.get("transcript_path") or "", "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400_000))
+            _, command, since = f.read().decode("utf-8", "replace").rpartition("<command-name>/")
+    except OSError:
+        return None
+    # Once it has its run, that one keeps the notes; and after the run the user is there again.
+    has_run = re.search(r'"command": ?"[^"]*tickets\.py (new|stage|show)', since)
+    is_run = command and re.match(r"autopilot:(quick|full|fix)</command-name>", since) and not has_run
+    is_other = is_any and re.search(r'"skill": ?"autopilot:', since)
+    return common / "autopilot" / "early" / (slug(SESSION) + ".json") if is_run or is_other else None
+
+
+def cut(event):
+    import flight
+    flight.interrupt(SESSION)
+
+
+def clicked(event):
+    """What stopped a run for a click goes into its report; nobody would know otherwise what cost the time."""
+    if event.get("tool_name") == "AskUserQuestion":
+        return
+    marker, data = conducted(event) or (early(event), {})
+    if not marker:
+        import flight
+        ended = flight.unreported(SESSION)
+        profile = load_profile(event.get("cwd"), required=False) if ended else None
+        # After the end and before the report: in the run's records, where `finish` and the doctor find it.
+        marker = next((f for name in ended["runs"] for f in (
+            Path(profile.get("worktree_dir") or "").expanduser() / name / (profile.get("output_dir") or ".autopilot") / "runs" / name / "run.json",
+            (git_common_dir(event.get("cwd")) or Path()) / "autopilot" / "runs" / name / "run.json") if f.is_file()), None) if profile else None
+    if not marker:
+        return
+    data = data or read_json(marker) or {}
+    given = event.get("tool_input") or {}
+    what = " ".join(str(given.get("command") or given.get("file_path") or "").split())[:1000]
+    clicks = data.setdefault("clicks", [])
+    clicks.append(time.strftime("%H:%M ") + ("%s: %s" % (event.get("tool_name"), what) if what else str(event.get("tool_name"))))
+    del clicks[:-50]
+    write_json(marker, data)
+
+
+def call(event):
+    import flight
+    found = conducted(event)
+    data = found[1] if found else {}
+    # Between the end of the run and its report there is no open run any more, and the user still waits.
+    late = None if found else flight.unreported(SESSION)
+    if not found and not late and early(event, is_any=True):
+        late = {"language": (load_profile(event.get("cwd"), required=False) or {}).get("language"), "runs": ["/autopilot"]}
+    if found or late:
+        language = late["language"] if late else (read_json(Path(data.get("run") or "") / "run.json") or {}).get("language")
+        shout("\U0001F514 " + say(Text("autopilot needs you: %s", data.get("slug") or ", ".join(late["runs"])), language))
+
+
 SESSION = ""
 
 
@@ -204,8 +351,8 @@ def main():
     except ValueError:
         return
     SESSION = event.get("session_id") or ""
-    handler = {"stop": stop, "where": where, "pre-compact": pre_compact,
-               "told": told}.get(
+    handler = {"stop": stop, "where": where, "open": unfinished, "pre-compact": pre_compact, "told": told,
+               "cut": cut, "hold": hold, "clicked": clicked, "call": call}.get(
         sys.argv[1] if len(sys.argv) > 1 else "")
     if handler and SESSION:
         try:

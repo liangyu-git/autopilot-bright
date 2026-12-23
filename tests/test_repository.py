@@ -26,9 +26,9 @@ class AddressTest(unittest.TestCase):
 
 
 class WhoCanSeeItTest(unittest.TestCase):
-    def test_records_go_into_the_pull_request_only_where_the_world_cannot_read_them(self):
-        for visibility, commits in (("PRIVATE", True), ("INTERNAL", True), ("PUBLIC", False), (None, False)):
-            self.assertIs(config.defaults({"repo": {"visibility": visibility}})["commit_artifacts"], commits, visibility)
+    def test_records_go_into_the_pull_request_only_when_somebody_wants_that(self):
+        for visibility in ("PRIVATE", "INTERNAL", "PUBLIC", None):
+            self.assertIs(config.defaults({"repo": {"visibility": visibility}})["commit_artifacts"], False, visibility)
 
 
 class BaseBranchTest(unittest.TestCase):

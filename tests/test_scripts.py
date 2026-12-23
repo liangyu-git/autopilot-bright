@@ -356,7 +356,11 @@ class PermissionsTest(unittest.TestCase):
             pushes = [r for r in rules["allow"] if "git push" in r]
             self.assertTrue(pushes)
             self.assertTrue(all("HEAD:dev/ana/autopilot-" in r for r in pushes), pushes)
-            self.assertFalse([r for r in rules["allow"] if re.search(r"\bmerge\b(?!-tree --write-tree)", r)])
+            # Reading the merge skill is no merge: neither a rule nor the skill lets `gh pr merge` go without a click.
+            self.assertFalse([r for r in rules["allow"] if re.search(r"\bmerge\b(?!-tree --write-tree)", r) and r != "Skill(autopilot:merge)"])
+            for skill in (ROOT / "skills").glob("*/SKILL.md"):
+                tools = re.search(r"^allowed-tools: (.*)$", skill.read_text(encoding="utf-8"), re.M).group(1)
+                self.assertNotIn("merge", tools, skill)
             repo.script("config.py", "permissions", "--apply")
             repo.script("config.py", "permissions", "--apply")
             data = json.loads((repo.root / ".claude/settings.local.json").read_text())

@@ -105,7 +105,8 @@ def draw(flight):
         return view
     main = max(runs, key=lambda r: r["since"]) if runs else None
     if main:
-        view.update(stage=main["stage"], since=main["since"], pr=main["pr"], note=main["note"])
+        view.update(stage=main["stage"], since=main["since"], pr=main["pr"], note=main["note"],
+                    asked=bool(main.get("asked")))
 
     if len(flight["route"]) > 1 or (main and main["mode"] == "fix" and len(runs) > 1):
         named = [r["id"] for r in flight["route"]]
@@ -222,8 +223,8 @@ def touch(state, stories, waiting, is_new=False):
         flight["runs"][slug] = {
             "mode": state["mode"], "stage": doing(state), "pr": state.get("pr"), "waiting": waiting,
             "since": old["since"] if old.get("stage") == doing(state) and old.get("pr") == state.get("pr") else now_ms(),
-            "note": last.get("note") or "", "stories": kept}
-        flight["landed"] = False
+            "note": last.get("note") or "", "asked": bool(last.get("asked")), "stories": kept}
+        flight.update(landed=False, settling=False, rang=False)
 
     def begin():
         path = flight_file()
@@ -302,6 +303,46 @@ def rest(session, is_awaited):
             if flight and flight.get("resting", False) != is_resting:
                 write(path, dict(flight, resting=is_resting))
     quietly(note)
+
+
+def unreported(session):
+    """What `ring` will say when the turn ends; None when there is nothing, or it was said."""
+    path = session_file(session)
+    flight = (read_json(path) if path and path.is_file() else None) or {}
+    view = flight.get("view") or {}
+    if view.get("phase") not in ("landed", "stopped") or flight.get("rang", False):
+        return None
+    return dict(view, language=flight.get("language"), runs=list(flight["runs"]))
+
+
+def ring(session):
+    """The run that has just ended, once: its view, for whoever is not looking. None when there is nothing to say."""
+    path = session_file(session)
+    if not path or not path.is_file():
+        return None
+    with locked(path):
+        view = unreported(session)
+        if view:
+            write(path, dict(read_json(path), rang=True))
+    return None if view and view.get("asked") else view
+
+
+def settle(is_settling):
+    """Every check that is there has passed, and checks.py only makes sure that no other starts."""
+    def note():
+        path = flight_file()
+        if not path or not path.is_file():
+            return
+        with locked(path):
+            flight = read_json(path)
+            if flight and flight.get("settling", False) != is_settling:
+                write(path, dict(flight, settling=is_settling))
+    quietly(note)
+
+
+def interrupt(session):
+    """The person pressed Esc: nothing goes on until they write, also in a Claude that is started again."""
+    rest(session, lambda: False)
 
 
 def land():

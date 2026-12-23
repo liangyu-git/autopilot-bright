@@ -106,9 +106,9 @@ test('the working line names who does what, and only in flight', async () => {
 })
 
 test('the captain speaks the language of the request', async () => {
-  expect(announcement('/autopilot:quick 加上匯出').label).toBe('機長')
-  expect(announcement('/autopilot:quick 加上匯出', 'Ava').label).toBe('機長 Ava')
-  expect(announcement('/autopilot:quick 这个按钮').label).toBe('机长')
+  expect(announcement('/autopilot:quick 加上匯出').label).toBe('Captain')
+  expect(announcement('/autopilot:quick 加上匯出', 'Ava').label).toBe('Captain Ava')
+  expect(announcement('/autopilot:quick 这个按钮').label).toBe('Captain')
   expect(announcement('/autopilot:quick Add export', 'Captain').label).toBe('Captain')
   expect(announcement('/autopilot:quick Add export', 'Ava').label).toBe('Captain Ava')
   expect(announcement('/autopilot:quick 这个按钮').text).toContain('请放心')
@@ -211,6 +211,10 @@ test('from the run to the landing, until the person who saw it writes', async ($
   await spinner.unmount()
 
   isFailing = true
+  await run('cd x && npm test')
+  expect(await shows(/亂流/)).toBe(false) // the new test fails first while something is built
+  held = JSON.stringify(flight({ stage: 'verify' }))
+  await run('sh x/run tickets.py stage verify')
   await run('cd x && npm test')
   expect(await shows(/亂流/)).toBe(true)
   isFailing = false
@@ -328,6 +332,142 @@ test('news is said whole or not on the route', async () => {
     })
   }
   expect(words(flight({}, { language: 'en' }), at(160, { isRough: true, now: START + 60 * 60_000 }))).toContain('🏁')
+})
+
+test('a folder that becomes a repository during the session gets its plane', async ($, on) => {
+  mock.clock(on, { now: START + 60_000 })
+  let isRepository = false
+  on('process.run', () => ({ value: { exitCode: isRepository ? 0 : 128, stdout: isRepository ? '.git\n' : '', stderr: '' } }) as never)
+  on('session.id', () => ({ value: 'abc' }) as never)
+  on('session.cwd', () => ({ value: '/repo' }) as never)
+  on('config.list', () => ({ value: [] }) as never)
+  on('fs.read', () => ({ value: JSON.stringify(flight()) }) as never)
+  on('state.get', () => ({ value: { value: 'focused', version: 1 } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.call', () => ({ result: {} }) as never)
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>own lines</Text>
+  })
+  const isShown = async () => {
+    const ui = await $.ui.mount({ plugin: 'autopilot', component: 'StatusLine', surface: 'terminal', props: LINE })
+    const found = await ui.find({ type: 'Text', text: /✈/ })
+    await ui.unmount()
+
+    return found !== undefined
+  }
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'sh x/run tickets.py new' } as never)
+  expect(await isShown()).toBe(false)
+  isRepository = true
+  await $.tool.call({ tool: 'Bash', command: 'git status' } as never)
+  expect(await isShown()).toBe(false)
+  await $.tool.call({ tool: 'Bash', command: 'sh x/run tickets.py new' } as never)
+  expect(await isShown()).toBe(true)
+
+  // Without a person at a terminal it stays away.
+  await $.session.start({ cwd: '/repo', surface: null, isInteractive: false } as never)
+  await $.tool.call({ tool: 'Bash', command: 'sh x/run tickets.py new' } as never)
+  expect(await isShown()).toBe(false)
+})
+
+test('a run found by a Claude that was started again is paused until a turn starts', async ($, on) => {
+  mock.clock(on, { now: START + 60_000 })
+  let held = JSON.stringify(flight())
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo/.git\n', stderr: '' } }) as never)
+  on('session.id', () => ({ value: 'abc' }) as never)
+  on('config.list', () => ({ value: [] }) as never)
+  on('fs.read', () => ({ value: held }) as never)
+  on('state.get', () => ({ value: { value: 'focused', version: 1 } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>own lines</Text>
+  })
+  const shows = async (pattern: RegExp, props = REST) => {
+    const ui = await $.ui.mount({ plugin: 'autopilot', component: 'StatusLine', surface: 'terminal', props })
+    const found = await ui.find({ type: 'Text', text: pattern })
+    await ui.unmount()
+
+    return found !== undefined
+  }
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await shows(/已暫停：輸入「繼續」/)).toBe(true)
+  await $.turn.start({ text: '', turnId: '1' } as never)
+  expect(await shows(/已暫停/)).toBe(false)
+  held = JSON.stringify(flight({ phase: 'landed', stage: 'done', pr: 12 }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await shows(/已暫停/)).toBe(false)
+  expect(await shows(/PR #12 開好了/)).toBe(true)
+})
+
+test('it tells waiting for CI from making sure, and a stop the person wanted from one that needs them', async () => {
+  const hold = { phase: 'hold', stage: 'pr', pr: 12, leg: [0.8, 0.95] } as const
+  expect(words(flight({ ...hold, leg: [0.8, 0.95] }), at(200))).toContain('等 CI')
+  const settling = words(flight({ ...hold, leg: [0.8, 0.95] }, { settling: true }), at(200))
+  expect(settling).toContain('檢查都通過了')
+  expect(settling).not.toContain('等 CI')
+  expect(words(flight({ phase: 'stopped', note: 'gh' }), at(200))).toContain('需要你處理：gh')
+  const halted = words(flight({ phase: 'stopped', note: '使用者要求停止', asked: true }), at(200))
+  expect(halted).toContain('已照你的要求停下')
+  expect(halted).not.toContain('需要你處理')
+})
+
+test('before the stops are known, and nobody else says it, the row says what is being done', async () => {
+  expect(words(flight({ stops: [], stage: 'prd' }), at(120, { isAlone: true }))).toContain('撰寫 PRD 中')
+  expect(words(flight({ stops: [], stage: 'prd' }), at(120))).not.toContain('撰寫 PRD 中')
+})
+
+test('agents the person stopped leave the run paused', async ($, on) => {
+  const clock = mock.clock(on, { now: START + 60_000 })
+  let status = 'running'
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '/repo/.git\n', stderr: '' } }) as never)
+  on('session.id', () => ({ value: 'abc' }) as never)
+  on('config.list', () => ({ value: [] }) as never)
+  on('fs.read', () => ({ value: JSON.stringify(flight()) }) as never)
+  on('state.get', () => ({ value: { value: 'focused', version: 1 } }))
+  on('agent.list', () => ({ value: status === 'gone' ? [] : [{ id: 'a', taskStatus: status }] }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>own lines</Text>
+  })
+  const isPaused = async () => {
+    const ui = await $.ui.mount({ plugin: 'autopilot', component: 'StatusLine', surface: 'terminal', props: REST })
+    const found = await ui.find({ type: 'Text', text: /已暫停/ })
+    await ui.unmount()
+
+    return found !== undefined
+  }
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: '', turnId: '1' } as never)
+  await $.turn.complete({ reason: 'answer', turnId: '1', answer: '' } as never)
+  await clock.advance(20_000)
+  expect(await isPaused()).toBe(false)
+  status = 'gone'
+  await clock.advance(20_000)
+  expect(await isPaused()).toBe(true)
+})
+
+test('a decision waits until the report is there, and a report that was cut off is asked for', async () => {
+  expect(words(flight({ waiting: 1 }), at(200))).toContain('1 項等你回來確認')
+  expect(words(flight({ phase: 'landed', waiting: 1 }), at(200))).toContain('1 項待確認，見報告')
+  const cutOff = words(flight({ phase: 'landed', pr: 12 }), at(200, { isUnread: true }))
+  expect(cutOff).toContain('輸入「繼續」看報告')
+  expect(cutOff).not.toContain('開好了')
+})
+
+test('four stops keep their names in a window of 130 columns', async () => {
+  const names = ['月報指令', '匯出成 CSV', '說明文件更新', '空的月份提示']
+  const stops = names.map((name, i) => ({ name, state: (['done', 'now', 'ahead', 'ahead'] as const)[i]! }))
+  const row = words(flight({ stops, waiting: 2 }), at(126))
+  for (const name of names) expect(row).toContain(name.slice(0, 3))
 })
 
 test('after /clear the strip follows the new session', async ($, on) => {

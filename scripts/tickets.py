@@ -3,7 +3,9 @@
     sh run tickets.py new --slug S --mode quick|full|fix --request TEXT [--branch B --base X]
                                                [--language zh-Hant]  the language the user writes in
     sh run tickets.py stage [--run S] NAME --next "THE NEXT STEP" [--note TEXT] [--pr N]
+                                               [--asked]  with `stopped`: the user asked for it
     sh run tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
+                                               [--replaces D-2]  that one needs no confirming any more
     sh run tickets.py allow [--run S] --text WHAT [--limit HOW MUCH]   the user's yes to what is theirs to allow
     sh run tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
     sh run tickets.py mark [--run S] ID draft|ready|in-progress|review|done|blocked|skipped [--note N]
@@ -15,7 +17,8 @@
     sh run tickets.py land                    the whole route is dealt with
 
 Text goes in on stdin, where the shell leaves `, $ and quotes alone: --stdin, then one `key: value`
-per text option of that command. A value runs on until the next key.
+per text option of that command. A value runs on until the next key. With --text-file PATH the same lines come from a
+file: Claude Code asks a person about any command in which a quote follows a `{`, whatever the rules allow.
 
     sh run tickets.py decide --by pm --review --stdin <<'END_OF_TEXT'
     text: Show `$0` as "free"
@@ -149,10 +152,20 @@ def end(name):
 
 def show_flight(state, path, is_new=False):
     """Keep the strip above the status line in step with the run."""
+    stories = [i for i in items(path) if i["kind"] == "story"]
+    flight.touch(state, stories, len(to_confirm(path)), is_new)
+
+
+ROW = re.compile(r"^\| (D-\d+) .*\| \*\*yes\*\* \|$", re.M)
+SUPERSEDES = re.compile(r"\b(?:supersedes|replaces)((?:[ ,]+(?:and )?D-\d+)+)", re.I)
+
+
+def to_confirm(path):
+    """The decisions that still wait for a person, by their numbers: marked for review and not replaced since."""
     log = path / "decisions.md"
     text = log.read_text(encoding="utf-8") if log.is_file() else ""
-    stories = [i for i in items(path) if i["kind"] == "story"]
-    flight.touch(state, stories, len(re.findall(r"\*\*yes\*\* \|$", text, re.M)), is_new)
+    replaced = {d for m in SUPERSEDES.finditer(text) for d in re.findall(r"D-\d+", m.group(1))}
+    return [d for d in ROW.findall(text) if d not in replaced]
 
 
 def slugify(text):
@@ -242,6 +255,12 @@ def cmd_new(a):
              "history": [{"at": now(), "stage": "setup", "note": "run started"}]}
     save(path, state)
     update_marker(state, path)
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    before = common_dir() / "autopilot" / "early" / (slug(session or "none") + ".json")
+    if before.is_file():  # what asked for a click before there was a run
+        marker = marker_path(a.slug)
+        write_json(marker, dict(read_json(marker) or {}, clicks=(read_json(before) or {}).get("clicks") or []))
+        before.unlink()
     (path / "request.md").write_text("# Request\n\n%s\n" % a.request, encoding="utf-8")
     show_flight(state, path, is_new=True)
     print(path)
@@ -257,13 +276,23 @@ def cmd_stage(a):
     state["stage"] = a.name
     if a.next or a.name not in ("done", "stopped"):
         state["next"] = a.next  # a run that ends keeps the last one: it may be taken up again
-    state["history"].append({"at": now(), "stage": a.name, "note": a.note or ""})
+    state["history"].append(dict({"at": now(), "stage": a.name, "note": a.note or ""}, **({"asked": True} if a.asked else {})))
     if a.pr:
         state["pr"] = a.pr
+    clicks = (read_json(marker_path(state["slug"])) or {}).get("clicks") or []
+    if clicks:
+        state["clicks"] = clicks
     save(path, state)
     update_marker(state, path)
     show_flight(state, path)
     print("%s -> %s" % (state["slug"], a.name))
+    if clicks and a.name in ("done", "stopped"):
+        print("Claude Code asked for a click %d time(s) in this run. The run stood still each time until somebody answered. "
+              "Say so in the report, with when and what for, and that /autopilot:doctor looks into it:\n- %s" % (len(clicks), "\n- ".join(clicks[-10:])))
+    if a.name in ("done", "stopped"):
+        waits = to_confirm(path)
+        print("Decisions that wait for the user, all of them and no others in the report: %s" % ", ".join(waits) if waits else
+              "No decision waits for the user: the report has no list of decisions to look at")
     if a.name == "stopped":
         print("When the user answers what it waits for, that is no new conversation: task.py start %s takes the run up "
               "again, then go on in it." % state["slug"])
@@ -277,8 +306,9 @@ def cell(text):
     return one_line(text).replace("|", "\\|")
 
 
-def log_decision(path, who, text, why, instead, review):
+def log_decision(path, who, text, why, instead, review, replaces=()):
     log = path / "decisions.md"
+    text = one_line(text) + (" (replaces %s)" % ", ".join(replaces) if replaces else "")
     n = len(re.findall(r"^\| D-\d+ ", log.read_text(encoding="utf-8"), re.M)) + 1
     with open(log, "a", encoding="utf-8") as f:
         f.write("| D-%d | %s | %s | %s | %s | %s |\n" % (
@@ -291,7 +321,11 @@ def cmd_decide(a):
     path = working_on(a.run)
     if a.by not in TEAM:
         raise SystemExit("--by must be a role: " + ", ".join(TEAM))
-    log_decision(path, member(load_profile(required=False), a.by), a.text, a.why, a.instead, a.review)
+    known = re.findall(r"^\| (D-\d+) ", (path / "decisions.md").read_text(encoding="utf-8"), re.M)
+    replaces = ids(a.replaces.upper())
+    if [d for d in replaces if d not in known]:
+        raise SystemExit("--replaces takes decisions that are there (%s), not %s" % (", ".join(known) or "none yet", a.replaces))
+    log_decision(path, member(load_profile(required=False), a.by), a.text, a.why, a.instead, a.review, replaces)
 
 
 def cmd_allow(a):
@@ -388,7 +422,8 @@ def cmd_show(a):
     state["items"] = all_items
     state["story_counts"] = counts
     state["decisions"] = len(re.findall(r"^\| D-\d+ ", decisions, re.M))
-    state["decisions_for_review"] = len(re.findall(r"\*\*yes\*\* \|$", decisions, re.M))
+    state["decisions_for_review"] = len(to_confirm(path))
+    state["to_confirm"] = to_confirm(path)
     state["folder"] = str(path)
     emit(state)
 
@@ -421,12 +456,12 @@ TEXTS = {"new": {"request": True}, "stage": {"next": False, "note": False},
          "mark": {"note": False}, "route": {"stop": True}}
 
 
-def read_texts(a):
-    """The `key: value` lines of --stdin. A command with one text takes everything after its key, so a
+def read_texts(a, given):
+    """The `key: value` lines of --stdin or --text-file. A command with one text takes everything after its key, so a
     request stays whole; with several, a key that comes twice is refused rather than guessed."""
     keys = list(TEXTS[a.cmd])
     found, key = {}, None
-    for line in sys.stdin.buffer.read().decode("utf-8").rstrip("\n").split("\n"):
+    for line in given.decode("utf-8").rstrip("\n").split("\n"):
         m = re.match(r"(%s)[:：] ?" % "|".join(keys), line)
         if m and m.group(1) in found and len(keys) > 1:
             raise SystemExit("`%s:` starts two lines, and only one can be the key: put a space before the one that "
@@ -459,6 +494,7 @@ def main():
     p.add_argument("--note")
     p.add_argument("--next")
     p.add_argument("--pr", type=int)
+    p.add_argument("--asked", action="store_true", help="with `stopped`: the user asked to stop")
     p = sub.add_parser("decide")
     p.add_argument("--run")
     p.add_argument("--by", required=True)
@@ -466,6 +502,7 @@ def main():
     p.add_argument("--why", default="")
     p.add_argument("--instead", default="")
     p.add_argument("--review", action="store_true")
+    p.add_argument("--replaces", default="", metavar="D-2", help="earlier decisions this one takes the place of")
     p = sub.add_parser("allow")
     p.add_argument("--run")
     p.add_argument("--text")
@@ -491,9 +528,14 @@ def main():
     sub.add_parser("land")
     for name in TEXTS:
         sub.choices[name].add_argument("--stdin", action="store_true", help="read the texts as key: value lines")
+        sub.choices[name].add_argument("--text-file", type=Path, help="the same lines, from a file")
     a = ap.parse_args()
-    if getattr(a, "stdin", False):
-        read_texts(a)
+    if getattr(a, "text_file", None):
+        if not a.text_file.is_file():
+            raise SystemExit("there is no file %s" % a.text_file)
+        read_texts(a, a.text_file.read_bytes())
+    elif getattr(a, "stdin", False):
+        read_texts(a, sys.stdin.buffer.read())
     missing = [key for key, needed in TEXTS.get(a.cmd, {}).items() if needed and not getattr(a, key)]
     if missing:
         raise SystemExit("%s needs %s (with --stdin: a line `%s: ...`)" % (a.cmd, missing[0], missing[0]))

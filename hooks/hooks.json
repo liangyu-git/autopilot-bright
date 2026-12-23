@@ -1,11 +1,41 @@
 {
-  "description": "autopilot: keep an open run going until it is done (like /goal, no model call), show the user what changed in the environment when a run starts, and tell the session where it was after a compaction or when it is resumed or forked.",
+  "description": "autopilot: keep an open run going until it is done (like /goal, no model call), show the user what changed in the environment when a run starts, keep a message from waking a bug's subagent in another bug's folder, note and ring when a permission prompt holds a run up, tell the session where it was after a compaction or when it is resumed or forked, and tell the user of a new session about a run that is not finished.",
   "modules": ["./flight/register.tsx"],
   "hooks": {
     "Stop": [
       {
         "hooks": [
           {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py stop", "timeout": 15}
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py cut", "timeout": 15}
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py clicked", "timeout": 15}
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py call", "timeout": 15}
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "SendMessage",
+        "hooks": [
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py hold", "timeout": 15}
         ]
       }
     ],
@@ -18,6 +48,12 @@
       }
     ],
     "SessionStart": [
+      {
+        "matcher": "startup|clear",
+        "hooks": [
+          {"type": "command", "command": "d=\"$(git rev-parse --git-common-dir 2>/dev/null)/autopilot\"; if ls \"$d\"/active/*.json >/dev/null 2>&1 || grep -qs '^  \"stage\": \"stopped\"' \"$d\"/runs/*/run.json; then sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py open; fi", "timeout": 15}
+        ]
+      },
       {
         "matcher": "compact|resume|fork",
         "hooks": [

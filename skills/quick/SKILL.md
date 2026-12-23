@@ -10,7 +10,8 @@ The user gave the request once. The next thing they see is a pull request that p
 verification, with the decisions the team made. Then you stop.
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
-Read `{refs}/rules.md` first, check that this is the right place (its first section), and follow it the whole way; read `{refs}/team.md` and `{refs}/unattended.md`. The team speaks as itself:
+With the Read tool, each path written out (a shell variable would wait for a click), read `{refs}/rules.md` first, check that this is the right place (its first section), and follow it the whole way; read
+`{refs}/team.md` and `{refs}/unattended.md`. The team speaks as itself:
 the captain runs the stages, the dev builds, the reviewer reviews, and the PM, UX designer or
 architect decide when a question of theirs comes up.
 
@@ -23,7 +24,8 @@ architect decide when a question of theirs comes up.
   `sh {scripts}/run task.py rebase`, plan what is asked now or still open (step 3), then steps 4 to 10 on
   the same pull request.
 - Otherwise
-  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: the request, verbatim)`
+  `sh {scripts}/run tickets.py new --slug <slug> --mode quick --language <the language the user writes in, e.g. en, zh-Hant, ja>
+  --branch <branch> --base <base> --stdin (request: the request, verbatim)`
 
 ## 2. Understand
 
@@ -46,7 +48,7 @@ choice with `tickets.py decide`.
 `sh {scripts}/run tickets.py stage build --next "Build plan.md, then verify with every verify entry"`
 
 - Make the change; delete what it replaces. Comments say only why.
-- Add or update tests the way the neighbouring code is tested.
+- Add or update tests the way the neighbouring code is tested. No test in the project yet: add the first (rules §5).
 - Update docs (rules §4). Commit as you go, one thing per commit, in the profile's format.
 
 ## 5. Verify
@@ -64,17 +66,30 @@ Follow `{refs}/review.md`. Fix what is real, verify again.
 
 ## 7. Screenshots
 
-When anything visible changed and the repository can serve its UI: start it the repository's
-way, capture the changed screens at a desktop and a narrow width (a browser tool, Playwright
-or the repository's own screenshot script), look at every picture yourself (a picture that does
-not show the change means the work is not done), commit the useful ones where the repository
-keeps documentation images (else `<output_dir>/runs/<slug>/`), and embed them in the PR with
-the commit SHA in the URL. Say what could not be captured and why.
+When anything visible changed: `sh {scripts}/run look.py find`. "none", and no browser tool either: no pictures, say why in the
+pull request, and go on. Else start the project with the `run` of the profile's `serve`, exactly as it stands there and in the
+background (no `serve`: the repository's own way; a plain HTML file needs no server), wait with
+`sh {scripts}/run look.py up <url>`, and capture the changed screens at a desktop and a narrow width:
+
+```
+sh {scripts}/run look.py shot <url or file> <run folder>/pictures/<name>.png --width 390 --script <run folder>/tmp/<name>.js
+```
+
+The JavaScript, written with the file tool, brings the page to the state to show (`document.querySelector('#search').value = 'zzz'`, then
+its `input` event); not needed, no `--script`. Look at every picture yourself (a picture that does
+not show the change means the work is not done), and stop the server.
+
+Then `sh {scripts}/run task.py pictures <file> <file>` uploads them beside the branches, where they change neither the pull request's
+commits nor the base branch, and prints the Markdown for the pull request's Screenshots section. Never one that shows a secret or a real
+person's data. A picture that belongs into the project's documentation is committed there as well. It refuses: they stay on this
+machine, and `task.py finish` prints where.
+The report says where they can be seen: in the pull request, or each with its whole path in a line of its own. Say what could not be
+captured and why.
 
 ## 8. Pull request
 
 - On a pull request that is open already: `tickets.py stage pr --pr <number> ...` here, and update its text
-  (`gh pr edit <n> --body-file <file>`) instead of opening one.
+  (`gh pr edit <n> --body-file <file>`, and `--title` when it no longer says what the change does) instead of opening one.
 - `sh {scripts}/run tickets.py stage pr --next "Open the pull request, then CI on the final head"`
 - Commit the run folder (`<output_dir>/runs/<slug>/`) in its own commit when
   `commit_artifacts` is true. This is the last commit (rules §2).
@@ -95,6 +110,6 @@ green CI: the version a person merges must be the version that was tested.
 
 ## 10. Finish and report
 
-- `cd <checkout>` as a command of its own (rules §7), then `sh {scripts}/run task.py finish <slug>`
+- `sh {scripts}/run task.py finish <slug>`, then `cd <checkout>` as a command of its own (rules §7)
 - Report as rules §8 says: the PR link, what changed, screenshots, the decisions (those
   marked for review first), verification and CI, anything not done; the merge question last (rules §6).
