@@ -113,8 +113,9 @@ From here to the pull request link:
   task worktree. It is no reason to leave the run or to work outside it; only their wish to stop ends it. When the
   run is over already, `task.py start <slug>` takes it up again first: what they allow or ask for is done in the run.
 - **The strip's 🔔 counts the decisions you marked with `--review`.** When the user asks for them ("decisions", 「看決定」),
-  `sh {scripts}/run tickets.py confirm` prints them (after the end with `--run <slug>`): tell each in plain words with its number, what was decided, why and what
-  the other way was, and that they need not answer. When they agree, record it at once, also after the run's end:
+  `sh {scripts}/run tickets.py confirm` prints them (after the end with `--run <slug>`): begin with "nothing waits for you, no need to answer", then one short line
+  for each, with its number: what was decided, instead of what, and why. No table, no more: a longer text between two commands
+  may be shown as a summary only. When they agree, record it at once, also after the run's end:
   `sh {scripts}/run tickets.py confirm --run <slug> D-1,D-3`, or `all`. Only what they agreed to in words, never for them.
   What they want otherwise is a new decision with `--replaces`, and the change. Then go on.
 - **Hard stops** end a run early (end of this file).

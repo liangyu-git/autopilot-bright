@@ -113,7 +113,7 @@ Eine Zeile über deiner eigenen Statuszeile, nur solange gearbeitet wird:
 | turbulence | Eine Prüfung ist fehlgeschlagen, der Fehler wird gerade behoben. |
 | holding | Der Pull Request ist offen und wartet auf die CI, oder autopilot stellt sicher, dass keine weiteren Prüfungen starten. |
 | `✕` (skipped) | Dieser Teil braucht etwas von dir. Der Rest ging weiter, und der Bericht sagt, was fehlt. |
-| `🔔` | Entscheidungen des Teams, die du dir vielleicht ansehen willst. Die Arbeit wartet nicht darauf. Mit „decisions“ lässt du sie dir zeigen; sag, welche in Ordnung sind, und die Zahl sinkt. Der Bericht führt sie unter denselben Nummern auf. |
+| `🔔` | Entscheidungen des Teams, die du dir vielleicht ansehen willst. Die Arbeit wartet nicht darauf. Gib `decisions` ein, um sie zu sehen; sag, welche in Ordnung sind, und die Zahl sinkt. Der Bericht führt die Entscheidungen unter denselben Nummern auf. |
 | paused | Du hast es unterbrochen, oder ein Fehler ist aufgetreten. Gib `weiter` ein. |
 | stopped, needs you | Ohne dich geht es nicht weiter. Der Grund steht dahinter, und der Bericht nennt die Zeile zum Eintippen. |
 
