@@ -23,8 +23,8 @@ repository's hooks (`sh {scripts}/run rehearse.py`); `doctor` repeats it.
 
 ## Never
 
-- A merge other than rules §6 allows, a merge through the API, a push to the base branch, a deploy command. No
-  permission rule covers any of them, so they ask.
+- Without the user's yes (rules §6): a merge, a push to the base branch, a deploy command, a paid call. No permission rule
+  covers any of them, so they may still ask for a click. A merge through the API: not at all.
 - Wrapping a push or a merge in a script so a guard cannot see it. A guard that is bypassed is
   worse than one that asks.
 - Changing the repository's hooks or permission settings to make a run pass.

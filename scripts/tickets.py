@@ -4,6 +4,7 @@
                                                [--language zh-Hant]  the language the user writes in
     sh run tickets.py stage [--run S] NAME --next "THE NEXT STEP" [--note TEXT] [--pr N]
     sh run tickets.py decide [--run S] --by ROLE --text DECISION [--why W] [--instead A] [--review]
+    sh run tickets.py allow [--run S] --text WHAT [--limit HOW MUCH]   the user's yes to what is theirs to allow
     sh run tickets.py add [--run S] epic|story --title T [--epic E01] [--depends E01-S01,...]
     sh run tickets.py mark [--run S] ID draft|ready|in-progress|review|done|blocked|skipped [--note N]
     sh run tickets.py next [--run S]          the first ready story whose dependencies are done;
@@ -115,6 +116,7 @@ def update_marker(state, path):
     data.update({"slug": state["slug"], "mode": state["mode"], "stage": state["stage"],
                  "next": state.get("next", ""), "run": str(path), "worktree": str(repo_root(path)),
                  "updated_at": now()})
+    data["allowed"] = [a["text"] for a in state.get("allowed") or []]
     data.setdefault("session", None)
     data.setdefault("blocks", 0)
     write_json(marker, data)
@@ -262,6 +264,9 @@ def cmd_stage(a):
     update_marker(state, path)
     show_flight(state, path)
     print("%s -> %s" % (state["slug"], a.name))
+    if a.name == "stopped":
+        print("When the user answers what it waits for, that is no new conversation: task.py start %s takes the run up "
+              "again, then go on in it." % state["slug"])
 
 
 def one_line(text):
@@ -272,18 +277,34 @@ def cell(text):
     return one_line(text).replace("|", "\\|")
 
 
+def log_decision(path, who, text, why, instead, review):
+    log = path / "decisions.md"
+    n = len(re.findall(r"^\| D-\d+ ", log.read_text(encoding="utf-8"), re.M)) + 1
+    with open(log, "a", encoding="utf-8") as f:
+        f.write("| D-%d | %s | %s | %s | %s | %s |\n" % (
+            n, who, cell(text), cell(why), cell(instead), "**yes**" if review else "no"))
+    show_flight(load(path), path)
+    print("D-%d" % n)
+
+
 def cmd_decide(a):
     path = working_on(a.run)
     if a.by not in TEAM:
         raise SystemExit("--by must be a role: " + ", ".join(TEAM))
-    log = path / "decisions.md"
-    n = len(re.findall(r"^\| D-\d+ ", log.read_text(encoding="utf-8"), re.M)) + 1
-    who = member(load_profile(required=False), a.by)
-    with open(log, "a", encoding="utf-8") as f:
-        f.write("| D-%d | %s | %s | %s | %s | %s |\n" % (
-            n, who, cell(a.text), cell(a.why), cell(a.instead), "**yes**" if a.review else "no"))
-    show_flight(load(path), path)
-    print("D-%d" % n)
+    log_decision(path, member(load_profile(required=False), a.by), a.text, a.why, a.instead, a.review)
+
+
+def cmd_allow(a):
+    path = working_on(a.run)
+    state = load(path)
+    if state["stage"] in ("done", "stopped"):
+        raise SystemExit("run %s is over. task.py start %s takes it up again; then record this and go on in it."
+                         % (state["slug"], state["slug"]))
+    text = one_line(a.text) + (" (limit: %s)" % one_line(a.limit) if a.limit else "")
+    state.setdefault("allowed", []).append({"at": now(), "text": text})
+    save(path, state)
+    update_marker(state, path)
+    log_decision(path, "User", "Allowed: " + text, "the user said yes", "", False)
 
 
 def cmd_add(a):
@@ -395,7 +416,8 @@ def cmd_land(a):
 
 # The options of each command that carry text, and whether the command needs them.
 TEXTS = {"new": {"request": True}, "stage": {"next": False, "note": False},
-         "decide": {"text": True, "why": False, "instead": False}, "add": {"title": True},
+         "decide": {"text": True, "why": False, "instead": False},
+         "allow": {"text": True, "limit": False}, "add": {"title": True},
          "mark": {"note": False}, "route": {"stop": True}}
 
 
@@ -444,6 +466,10 @@ def main():
     p.add_argument("--why", default="")
     p.add_argument("--instead", default="")
     p.add_argument("--review", action="store_true")
+    p = sub.add_parser("allow")
+    p.add_argument("--run")
+    p.add_argument("--text")
+    p.add_argument("--limit", default="")
     p = sub.add_parser("add")
     p.add_argument("--run")
     p.add_argument("kind", choices=("epic", "story"))

@@ -24,6 +24,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
   "The run"; stage `change`: **Change mode**, step 2).
 - Otherwise `sh {scripts}/run tickets.py new --slug <slug> --mode full --language <the language the user writes in, e.g. en, zh-Hant, ja> --branch <branch> --base <base> --stdin (request: verbatim)`
 - Read the profile's `rules_files`; skim the repository's structure and its README.
+- Ask now for what only the user can allow (rules §6): they are still there. Nothing of that kind: no question.
 
 ## Stage 1: PRD (pm, advisor)
 

@@ -41,6 +41,9 @@ the branch exists).
 
 ## 2. Plan the work
 
+Ask now, for all the bugs at once, for what only the user can allow (rules §6): they are still there. Nothing of that kind:
+no question. Each run that uses a yes records it.
+
 With two or more bugs to work on, name them first, so the user sees the whole way above their
 status line (ids as in `fix-<id>`, the id as the tracker writes it; the scripts make one spelling of it; a short name of a few words in the user's language):
 `sh {scripts}/run tickets.py route --language <the user's> --stdin (stop: fix-<id>=<short name>, one line per bug)`
