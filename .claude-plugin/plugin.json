@@ -1,6 +1,6 @@
 {
   "name": "autopilot",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Hand Claude a change, an idea or a bug list and walk away: a team plans, builds, reviews and verifies it into draft pull requests. Learns your repository's workflow at install and rehearses every command against your hooks, so you know before a run whether one would stop it.",
   "author": {
     "name": "liangyu-git",
