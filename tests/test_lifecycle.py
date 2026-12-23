@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -342,6 +343,48 @@ class StopHookTest(LifeTestCase):
         said = json.loads(self.hook(background_tasks=[serve]))["reason"]
         self.assertIn("npm run dev", said)
         self.assertEqual(self.hook(background_tasks=[serve, dict(rest[0], id="1")]), "")
+
+    def test_a_report_that_came_in_as_the_turn_ends_is_waited_for(self):
+        self.new()
+        transcript, strip = Path(self.repo.tmp.name) / "t.jsonl", self.state / "flights/s-1.json"
+
+        def rests(*lines):
+            """Each line: an operation and how many seconds ago it was."""
+            out = ['cut off "queue-operation" }', json.dumps({"type": "user", "message": 'says "queue-operation"'})]
+            for operation, ago, *more in lines:
+                at = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - ago)) + ".975Z"
+                out.append(json.dumps(dict({"type": "queue-operation", "operation": operation, "timestamp": at}, **(more or [{}])[0])))
+            transcript.write_text("\n".join(out) + "\n", encoding="utf-8")
+            is_let_go = self.hook(background_tasks=[], transcript_path=str(transcript)) == ""
+            self.assertEqual(json.loads(strip.read_text()).get("resting", False), not is_let_go, "the strip says paused only then")
+            return is_let_go
+
+        def report(name, ago, **more):
+            """What is noted when a subagent ends: its report, without the text, and the notice."""
+            text = "<task-notification>\n<task-id>%s</task-id>\n<status>completed</status>\n<summary>%s</summary>"
+            return [("enqueue", ago), ("enqueue", ago, dict({"content": text % (name, 'Agent "Review" finished')}, **more))]
+
+        def says(text):
+            return "says", 0, {"type": "user", "message": text}
+        a, b = report("a1", 5), report("b2", 5)
+        self.assertTrue(rests(*a), "Claude reads it when the turn is over")
+        self.assertTrue(rests(*a, *b, ("dequeue", 4), says('from="a1"')), "one is read, and the other waits")
+        self.assertFalse(rests(*a, ("dequeue", 4), says('from="a1"')), "read: the notice that is left wakes nobody")
+        self.assertTrue(rests(*report("a1", 300), *b), "one that was lost is left out")
+        self.assertFalse(rests(*report("a1", 300)), "lost: nothing would wake the session")
+        self.assertFalse(rests(*a, ("popAll", 2)))
+        # The form of the transcript is nobody's promise: each of the two signs is enough to go on as if nothing waited.
+        self.assertFalse(rests(*a, says('from="a1"')), "no word of what is taken out any more")
+        self.assertFalse(rests(*a, ("dequeue", 4)), "the conversation names it no more")
+        self.assertFalse(rests(*a, ("taken", 4)), "another word for it")
+        self.assertFalse(rests(a[0], ("enqueue", 5)), "a notice without its text")
+        self.assertFalse(rests(a[1]), "a notice alone")
+        self.assertFalse(rests(*report("a1", 5, content='<notice><task-id>a1</task-id><summary>Agent "x"')))
+        self.assertFalse(rests(*report("a1", 5, timestamp=None)))
+        command = {"content": a[1][2]["content"].replace('Agent "Review"', 'Background command "Wait for CI"')}
+        self.assertFalse(rests(("enqueue", 1), ("enqueue", 1, command)), "it does not always wake Claude")
+        self.assertFalse(rests(("enqueue", 1, {"content": "and in blue"})), "it is read between two commands")
+        self.assertIn("block", self.hook(transcript_path="/none"))
 
     def test_a_watcher_with_a_name_like_a_check_is_no_check(self):
         self.set('verify=[{"name": "t", "cwd": ".", "run": "npm run test"}, {"name": "l", "cwd": ".", "run": "npm run lint && npm run types"}]',

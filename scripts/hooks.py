@@ -19,6 +19,7 @@ a hook to act belongs in that file too. A hook that fails lets Claude go on: it 
 own error.
 """
 
+import datetime
 import json
 import re
 import sys
@@ -30,6 +31,7 @@ from common import common_dir, load_profile, read_json, slug, write_json  # noqa
 from messages import Text, say  # noqa: E402
 from rehearse import split  # noqa: E402
 
+QUEUED_FOR = 60  # seconds: what is queued is read when the turn ends; older than this it was lost, and wakes nobody
 STOP_CAP = 40  # blocks per step before the gate lets go; a new stage or next step resets it
 WORKERS = ("subagent", "teammate", "workflow")  # they report back, and Claude is woken
 
@@ -94,10 +96,56 @@ def whole(command):
     return [ways[-1] for ways in split(command) or [[command.strip()]]]
 
 
+def tail(transcript):
+    """The end of a transcript, which may be long; empty when there is none."""
+    try:
+        with open(transcript or "", "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400_000))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def is_queued(transcript):
+    """Whether a subagent has just ended whose report starts the next turn: it is in `background_tasks` no more, and Claude
+    reads it only when this turn is over. The transcript tells, and its form is nobody's promise. So two things in it
+    must agree, and in doubt the answer is no: a session that is held for nothing goes on, one that rests for nothing
+    rests for good."""
+    ended, taken, seen, is_report = {}, 0, "", False
+    for line in tail(transcript).splitlines():
+        try:
+            entry = json.loads(line) if '"queue-operation"' in line else None
+        except ValueError:  # the first line may be cut
+            continue
+        if not isinstance(entry, dict) or entry.get("type") != "queue-operation":
+            seen += line if ended else ""
+            continue
+        if entry.get("operation") != "enqueue":
+            taken += bool(ended)
+            continue
+        # A subagent's report is noted without its text, and right after it the notice that names it. That notice
+        # alone wakes nobody, and the one about a command does not always.
+        notice = re.match(r"<task-notification>\s*<task-id>([\w-]+)</task-id>", str(entry.get("content") or ""))
+        if notice and is_report and '<summary>Agent "' in entry["content"] and is_fresh(entry.get("timestamp")):
+            ended[notice.group(1)] = len(seen)
+        is_report = "content" not in entry
+    # Not taken out of the queue, and nothing in the conversation speaks of it since.
+    return len(ended) > taken and any(name not in seen[start:] for name, start in ended.items())
+
+
+def is_fresh(timestamp):
+    try:
+        came = datetime.datetime.strptime(str(timestamp)[:19] + "+0000", "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except ValueError:
+        return False
+    return time.time() - came < QUEUED_FOR
+
+
 def awaited(event):
-    """Whether something runs in the background that wakes the session when it ends."""
+    """Whether something wakes the session: it runs in the background and will end, or it has ended and is queued."""
     tasks = event.get("background_tasks") or []
-    if any(task.get("type") in WORKERS for task in tasks):
+    if any(task.get("type") in WORKERS for task in tasks) or is_queued(event.get("transcript_path")):
         return True
     profile = load_profile(event.get("cwd"), required=False) or {} if tasks else {}
     return any(waits_for(task, profile) for task in tasks)
@@ -280,13 +328,7 @@ def early(event, is_any=False):
     common = git_common_dir(event.get("cwd"))
     if not common or not (common / "autopilot").is_dir():
         return None
-    try:
-        with open(event.get("transcript_path") or "", "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - 400_000))
-            _, command, since = f.read().decode("utf-8", "replace").rpartition("<command-name>/")
-    except OSError:
-        return None
+    _, command, since = tail(event.get("transcript_path")).rpartition("<command-name>/")
     # Once it has its run, that one keeps the notes; and after the run the user is there again.
     has_run = re.search(r'"command": ?"[^"]*tickets\.py (new|stage|show)', since)
     is_run = command and re.match(r"autopilot:(quick|full|fix)</command-name>", since) and not has_run
