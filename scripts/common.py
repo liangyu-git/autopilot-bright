@@ -69,6 +69,8 @@ sys.excepthook = _plain_error
 
 
 def git(*args, cwd=None, check=True):
+    if args[0] == "worktree":
+        COMMON.clear()  # a folder becomes another clone's, or nobody's
     try:
         p = subprocess.run(
             ["git", *args],
@@ -99,11 +101,19 @@ def main_root(start=None):
     return common.parent if common.name == ".git" else repo_root(start)
 
 
+COMMON = {}  # folder -> its clone's git folder: one command needs it many times, and it stays the same
+
+
 def common_dir(start=None):
-    # Relative to the folder git ran in. Git before 2.31 has no option for an absolute path, and prints
-    # the option it does not know as if it were the answer.
-    common = git("rev-parse", "--git-common-dir", cwd=start, check=False)
-    return (Path(start or ".") / common).resolve() if common else repo_root(start)
+    here = Path(start or ".").resolve()
+    if here not in COMMON:
+        # Relative to the folder git ran in. Git before 2.31 has no option for an absolute path, and prints
+        # the option it does not know as if it were the answer.
+        common = git("rev-parse", "--git-common-dir", cwd=start, check=False)
+        if not common:
+            return repo_root(start)  # not kept: the folder may become a repository
+        COMMON[here] = (here / common).resolve()
+    return COMMON[here]
 
 
 def profile_paths(start=None):

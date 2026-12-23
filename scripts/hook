@@ -1,0 +1,34 @@
+#!/bin/sh
+# Start a hook only where it has something to do. Claude Code calls them in every project, also in those
+# without autopilot, and after every turn; Python and what it asks git cost ten times what is asked here.
+#
+#   sh hook stop      the hook's name, as in hooks.py; its input comes on stdin
+#
+# What is skipped here must be what hooks.py would do nothing for. When in doubt, it runs.
+
+event=$(cat)
+dir="$(git rev-parse --git-common-dir 2>/dev/null)/autopilot"
+[ -d "$dir" ] || exit 0
+
+has_open_run() {
+  for f in "$dir"/active/*.json; do [ -e "$f" ] && return 0; done
+  return 1
+}
+
+# The strip's file has the session's id as its name.
+has_flight() {
+  for f in "$dir"/flights/*.json; do
+    id=${f##*/}
+    case $event in *"${id%.json}"*) return 0 ;; esac
+  done
+  return 1
+}
+
+case $1 in
+  stop) has_open_run || has_flight || [ -e "$dir/leftover" ] || exit 0 ;;
+  cut) has_flight || exit 0 ;;
+  hold|pre-compact|where) has_open_run || exit 0 ;;
+  open) has_open_run || grep -qs '^  "stage": "stopped"' "$dir"/runs/*/run.json || exit 0 ;;
+  # clicked and call also look at the time before a run is open and after it.
+esac
+printf '%s' "$event" | sh "$(dirname "$0")/run" -q hooks.py "$1"

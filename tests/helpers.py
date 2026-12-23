@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,12 +50,30 @@ class Repo:
                               universal_newlines=True).stdout.strip()
 
     def script(self, name, *args, stdin=None, cwd=None, check=True):
-        p = subprocess.run([sys.executable, str(SCRIPTS / name), *args], cwd=cwd or self.root,
+        command = [sys.executable, str(SCRIPTS / name)] if name != "hooks.py" else ["sh", str(self.guard())]
+        p = subprocess.run([*command, *args], cwd=cwd or self.root,
                            env=self.env, input=stdin, stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, universal_newlines=True)
         if check and p.returncode:
             raise AssertionError("%s %s failed:\n%s%s" % (name, args, p.stdout, p.stderr))
         return p
+
+    def guard(self):
+        """`hook` as Claude Code starts it, so that every test of a hook also finds what it leaves out wrongly.
+        Beside it a `run` that takes this Python and notes that it was asked."""
+        folder = Path(self.tmp.name) / "plugin scripts"
+        if not folder.is_dir():
+            folder.mkdir()
+            shutil.copy(str(SCRIPTS / "hook"), str(folder / "hook"))
+            (folder / "run").write_text('echo "$3" >> "$(dirname "$0")/started"\nexec "%s" "%s/$2" "$3"\n' % (sys.executable, SCRIPTS))
+        return folder / "hook"
+
+    def started(self):
+        """The hooks that started Python since this was last asked."""
+        noted = self.guard().with_name("started")
+        names = noted.read_text().split() if noted.exists() else []
+        noted.write_text("")
+        return names
 
     def scan(self):
         return json.loads(self.script("scan.py", "--no-network").stdout)
