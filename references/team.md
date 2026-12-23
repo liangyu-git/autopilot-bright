@@ -31,7 +31,7 @@ When a step would ask the user, the owner decides:
 | Which stage runs next, whether to stop | captain |
 
 Two owners disagree: the captain writes both positions in the decisions log and picks the one
-that is cheaper to reverse, with `--review`.
+that is cheaper to reverse, with `--review` when the user can judge it.
 
 ## Voice
 

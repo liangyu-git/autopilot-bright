@@ -289,6 +289,9 @@ def instruction_files(root):
     return found
 
 
+TRAILER = re.compile(r"[A-Z][\w-]*(-by|-Session)?: \S")
+
+
 def commit_convention(root, base, rules_text):
     log = git("log", "-200", "--no-merges", "--format=%s%x1f%b%x1e", "origin/" + base,
               cwd=root, check=False) or git("log", "-200", "--no-merges",
@@ -334,6 +337,8 @@ def commit_convention(root, base, rules_text):
     return {
         "style": finding(style, confidence, *evidence),
         "sections": sections,
+        # Trailers alone are no text.
+        "bodies": sum(1 for b in bodies if [x for x in b.splitlines() if x.strip() and not TRAILER.match(x)]) / n,
         # A history long enough to tell, and nobody put one in: that is how this repository works.
         "ai_attribution": finding("forbidden" if no_ai else "used" if ai else "none" if len(bodies) >= 10 else "unknown",
                                   "high" if no_ai or ai else "medium" if len(bodies) >= 10 else "low",
@@ -672,6 +677,31 @@ def commands(root):
     return out, containers
 
 
+# Where the usual development servers answer when nothing says otherwise.
+PORTS = (("vite", 5173), ("next", 3000), ("nuxt", 3000), ("astro", 4321), ("react-scripts", 3000), ("ng serve", 4200),
+         ("vue-cli-service", 8080), ("webpack", 8080), ("gatsby", 8000), ("remix", 5173))
+
+
+def serve(root):
+    """How the project shows its pages on this machine, for the screenshots of a run: a script of a package.json
+    and the address it answers at. None: nothing here says it."""
+    for folder in project_folders(root):
+        scripts = scripts_of(folder, "package.json")
+        name = next((n for n in ("dev", "start", "serve") if isinstance(scripts.get(n), str)), None)
+        if not name:
+            continue
+        text = scripts[name]
+        started = re.search(r"\bnode\s+(?:--\S+\s+)*([\w./-]+\.[cm]?js)", text)
+        said = "\n".join([text, read(folder, started.group(1)) if started else "", read(folder, "README.md"), read(root, "README.md")])
+        port = re.search(r"(?:localhost|127\.0\.0\.1):(\d{4,5})\b|--port[ =](\d{4,5})\b|\.listen\((\d{4,5})\b", said)
+        number = next((g for g in port.groups() if g), None) if port else next((n for word, n in PORTS if word in text), None)
+        if number:
+            pm = package_manager(folder if (folder / "pnpm-lock.yaml").exists() or folder == root else root)
+            return {"cwd": "." if folder == root else str(folder.relative_to(root)), "run": "%s run %s" % (pm, name),
+                    "url": "http://localhost:%s/" % number}
+    return None
+
+
 def claude_setup(root):
     hooks = []
     settings = root / ".claude/settings.json"
@@ -715,6 +745,7 @@ def main():
     files = instruction_files(root)
     rules_text = "\n".join(read(root, f) for f in files)
     merged = gh_json(["pr", "list", "--state", "merged", "-L", "20", "--json", "baseRefName"], root) if online else None
+    issues = gh_json(["issue", "list", "--state", "open", "-L", "30", "--json", "number,title"], root) if online else None
     base = default_branch(root, repo_view, rules_text, [pr["baseRefName"] for pr in merged or []])
     cmds, containers = commands(root)
     ci_steps = ci_run_steps(root)
@@ -722,6 +753,8 @@ def main():
     report = {
         "repo": {"root": str(root), "origin": url, "host": host, "slug": slug,
                  "user": user, "visibility": (repo_view or {}).get("visibility")},
+        # For the first thing init proposes to do: it must not be somebody's open issue already.
+        "open_issues": ["#%s %s" % (i["number"], i["title"]) for i in issues or []],
         "rules_files": files,
         "pr_template": next((p for p in PR_TEMPLATES if (root / p).is_file()), None),
         "base_branch": base,
@@ -733,6 +766,7 @@ def main():
         "containers": containers,
         "ci_steps": ci_steps,
         "documented_checks": checks,
+        "serve": serve(root),
         "claude": claude_setup(root),
         "tools": tools(),
         "docs": [p for p in ("README.md", "docs", "CHANGELOG.md") if (root / p).exists()],

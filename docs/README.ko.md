@@ -29,14 +29,14 @@
 
 ## 설치
 
-[Claude Code](https://code.claude.com/docs), git, 그리고 `gh auth login`으로 로그인한 [GitHub CLI](https://cli.github.com)가 필요합니다. Claude Code에 다음을 입력하세요.
+[Claude Code](https://code.claude.com/docs), git, 그리고 `gh auth login`으로 로그인한 [GitHub CLI](https://cli.github.com)가 필요합니다. 프로젝트는 GitHub에 있는 저장소여야 합니다. 아직 아니라면 `init`이 비공개 저장소를 만들고 로그인하는 것을 도와줍니다. Claude Code에 다음을 입력하세요.
 
 ```
 /plugin marketplace add liangyu-git/autopilot-bright
 /plugin install autopilot@autopilot-bright
 ```
 
-다시 시작하지 않아도 바로 쓸 수 있습니다. 다른 창에 Claude Code가 이미 열려 있었다면 그 창에서 `/reload-plugins`를 입력하세요.
+그러면 Claude Code가 어디에 설치할지 묻습니다. 첫 줄의 **Install for you**를 고르세요. 다시 시작하지 않아도 바로 쓸 수 있습니다. 다른 창에 Claude Code가 이미 열려 있었다면 그 창에서 `/reload-plugins`를 입력하세요.
 
 그런 다음 프로젝트마다 한 번씩 설정합니다. 터미널에서:
 
@@ -51,7 +51,7 @@ Claude Code에서:
 /autopilot:init
 ```
 
-먼저 어떤 언어를 쓸지 물어봅니다. 그런 다음 프로젝트의 작업 방식을 파악하고, 한 화면 분량의 질문을 하고(모두 추천 답변을 골라도 됩니다), 컴퓨터 환경을 확인한 뒤, 짧은 안내와 바로 붙여 넣을 수 있는 첫 명령을 알려 줍니다. 스크립트 실행에 쓰는 [uv](https://docs.astral.sh/uv)가 없으면 설치할지 물어봅니다.
+먼저 어떤 언어를 쓸지 물어봅니다. 그런 다음 프로젝트의 작업 방식을 파악하고, 한 화면에서 두세 가지 질문을 하고(모두 추천 답변을 골라도 됩니다), 컴퓨터 환경을 확인한 뒤, 짧은 안내와 바로 붙여 넣을 수 있는 첫 명령을 알려 줍니다. 스크립트 실행에 쓰는 [uv](https://docs.astral.sh/uv)가 없으면 설치할지 물어봅니다.
 
 ## 첫 비행
 
@@ -84,7 +84,7 @@ Claude Code에서:
 /autopilot:fix label:bug
 ```
 
-**생각이 바뀌었을 때.** `full`이 연 풀 리퀘스트에 의견을 주면 같은 풀 리퀘스트에서 이어서 작업합니다.
+**생각이 바뀌었을 때.** 보고서 바로 아래에 바꾸고 싶은 점을 쓰면 같은 풀 리퀘스트가 업데이트됩니다. 나중에 말할 때는 풀 리퀘스트 번호를 적으세요(아래는 `full`이 연 풀 리퀘스트의 예).
 
 ```
 /autopilot:full PR #12: CSV로도 내보낼 수 있게 해 줘
@@ -95,6 +95,7 @@ Claude Code에서:
 | 명령 | 하는 일 |
 |---|---|
 | `/autopilot:status` | 각 작업의 진행 정도와 열려 있는 풀 리퀘스트를 보여 줍니다. |
+| `/autopilot:merge #12` | 병합하고 브랜치를 삭제한 다음 내 폴더를 최신 상태로 만듭니다. `#12 병합해 줘`처럼 평소 말로 해도 됩니다. |
 | `/autopilot:doctor` | 자리를 비워도 작업이 잘 진행될지 확인하고, 방해되는 문제의 해결 방법을 알려 줍니다. |
 | `/autopilot:init` | 설정할 때 고른 답변을 바꿉니다. |
 
@@ -103,16 +104,16 @@ Claude Code에서:
 작업이 진행되는 동안에만 원래 상태 줄 위에 한 줄이 나타납니다.
 
 ```
-🛫 ━━━━● 내보내기 ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ 가져오기 ────○ 공유 ────🏁  1/3 stops  🔔 2 for you to confirm
+🛫 ━━━━● 내보내기 ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ 가져오기 ────○ 공유 ────🏁  1/3 stops  🔔 2 to confirm later
 ```
 
 | 보이는 것 | 뜻 |
 |---|---|
 | `●` `○` | 경유지 하나가 스토리 하나(`fix`에서는 버그 하나)입니다. ●는 완료, ○는 아직 남은 스토리입니다. |
 | turbulence | 검사에 실패해 고치는 중입니다. |
-| holding | 풀 리퀘스트를 열고 CI를 기다리는 중입니다. |
+| holding | 풀 리퀘스트를 열고 CI를 기다리거나, 더 시작되는 검사가 없는지 확인하는 중입니다. |
 | `✕` (skipped) | 이 부분을 진행하려면 사용자의 도움이 필요합니다. 나머지는 계속 진행했고, 무엇이 필요한지는 보고서에 적혀 있습니다. |
-| `🔔` | 팀이 내린 결정 중 확인해 볼 만한 것입니다. 이 때문에 작업이 멈추지는 않습니다. |
+| `🔔` | 팀이 내린 결정 중 확인해 볼 만한 것입니다. 이 때문에 작업이 멈추지는 않습니다. 보고서에 같은 번호로 나옵니다. |
 | paused | 직접 중단했거나 오류가 났습니다. `계속`이라고 입력하세요. |
 | stopped, needs you | 사용자가 처리해 주어야 계속할 수 있습니다. 이유는 그 뒤에 표시되고, 입력할 명령은 보고서에 있습니다. |
 
@@ -120,16 +121,17 @@ Claude Code에서:
 
 ## 돌아오기, 멈추기, 이어 하기
 
-- **돌아오면** 보고서 맨 앞에 해야 할 일이 적혀 있습니다. 대개는 병합할지 결정하는 것 하나뿐입니다.
-- **멈추려면** Esc를 누르고 `작업을 중지해 줘`라고 입력하세요. 같은 요청을 다시 하면 이어서 진행합니다.
-- **중단된 뒤에는** `계속`이라고 입력하세요. 새 터미널에서는 같은 폴더에서 `claude --continue`로 시작하세요.
+- **도착하면** 터미널에서 알림음이 울립니다. 보고서 맨 앞에 해야 할 일이 적혀 있습니다. 대개는 병합할지 결정하는 것 하나뿐입니다.
+- **멈추려면** 언제든지 `작업을 중지해 줘`라고 입력하세요. 같은 요청을 다시 하면 이어서 진행합니다.
+- **중단된 뒤에는** `계속`이라고 입력하세요. 새 터미널에서는 먼저 프로젝트 폴더로 이동한 다음(`cd <프로젝트>`) `claude --continue`로 시작하세요.
 
 ## 문제가 생겼을 때
 
 | 상황 | 해결 방법 |
 |---|---|
 | 프로젝트가 설정되지 않았다고 나올 때 | `/autopilot:init`을 실행한 뒤 다시 요청하기 |
-| 권한을 요청하며 멈출 때 | `/autopilot:doctor` |
+| git 저장소가 아니거나 GitHub에 연결되지 않았다고 할 때 | 프로젝트 폴더에서 `/autopilot:init`: 둘 다 설정하도록 도와줍니다 |
+| 권한을 요청하며 멈출 때 | 답하면 계속 진행됩니다. 아무도 답하지 않으면 터미널이 소리로 알려 줍니다. 그런 다음 `/autopilot:doctor`로 다음에는 멈추지 않게 하기 |
 | 풀 리퀘스트를 열지 못할 때 | 저장소에 쓸 수 있는 계정으로 `gh auth login` |
 | 작업은 진행되는데 비행기가 없을 때 | 종료한 뒤, 터미널의 프로젝트 폴더에서 `claude update`, `claude --continue`를 차례로 실행하기. 비행기가 다시 나타납니다. 작업이 멈춰 있으면 `계속`이라고 입력하기 |
 | 그 밖의 문제 | `/autopilot:doctor`, 그래도 안 되면 [이슈 남기기](https://github.com/liangyu-git/autopilot-bright/issues) |
@@ -145,13 +147,14 @@ claude plugin marketplace update autopilot-bright
 claude plugin update autopilot@autopilot-bright
 ```
 
-Claude Code를 다시 시작한 다음 프로젝트마다 `/autopilot:update`를 입력하세요. 제거하려면:
+Claude Code를 다시 시작한 다음 프로젝트마다 `/autopilot:update`를 입력하세요. 제거하려면 먼저 프로젝트마다 `/autopilot:init 이 프로젝트에서 autopilot을 제거해 줘`를 입력하세요. 추가했던 것을 지우고 남는 것(브랜치, 풀 리퀘스트, uv)을 알려 줍니다. 그런 다음 터미널에서:
 
 ```
 claude plugin uninstall autopilot@autopilot-bright
+claude plugin marketplace remove autopilot-bright
 ```
 
-`init`이 각 프로젝트의 `.claude/settings.local.json`에 추가한 설정(권한 규칙과 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`)은 그대로 남습니다. 필요 없으면 해당 줄을 지우세요.
+이 단계 없이 플러그인을 제거하면 권한 규칙과 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`는 프로젝트의 `.claude/settings.local.json`에, autopilot의 기록은 `.git/autopilot`에 남습니다. 둘 다 직접 지울 수 있습니다.
 
 ## 더 알아보기
 

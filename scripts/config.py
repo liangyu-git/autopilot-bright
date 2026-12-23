@@ -9,6 +9,8 @@
     sh run config.py show                          the profile in effect, merged
     sh run config.py get <dotted.key>              one value
     sh run config.py validate                      problems, exit 1 if any
+    sh run config.py remove [--apply]              what autopilot put into this clone, and with --apply takes it out
+                                                     again; before the plugin is uninstalled
     sh run config.py permissions [--apply]         the allow rules unattended runs need and the
                                                      token saver's setting; --apply merges them into
                                                      .claude/settings.local.json
@@ -23,13 +25,14 @@ import copy
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (TEAM, branch_prefixes, common_dir, emit, has_branches, icon_ok, in_the_way, join_teams, load_profile,  # noqa: E402
-                    main_root, profile_paths, read_profile, save_profile, write_json)
+from common import (TEAM, branch_prefixes, common_dir, emit, git, has_branches, icon_ok, in_the_way, join_teams, load_profile,  # noqa: E402
+                    main_root, profile_paths, read_json, read_profile, save_profile, write_json)
 from rehearse import READ_ONLY, has_ours, split  # noqa: E402
 from scan import is_check  # noqa: E402
 
@@ -117,20 +120,27 @@ def defaults(scan):
             "sections": commit.get("sections") or [],
             "ai_attribution": "forbidden" if (commit.get("ai_attribution") or {}).get("value") in ("forbidden", "none") else "allowed",
             "examples": commit.get("examples") or [],
+            # "never" where hardly a commit has a text below its title; "useful": when the title does not say it all.
+            "body": "useful" if style == "bracket-sections" or commit.get("bodies", 1) > 0.1 else "never",
         },
         "merge": {
             "method": (scan.get("merge_method") or {}).get("value") or "squash",
             "policy": "ask",
         },
         "pr": {
+            # True: a draft until everything is verified. "keep": it stays one, the user marks it ready. False: never one.
             "draft": True,
             "language": "en" if hints.get("pr_english") else "auto",
             "title_suffix": " (autopilot)",
             "template": scan.get("pr_template"),
+            # Screenshots go to a ref of their own on origin, so that the pull request can show them.
+            "pictures": True,
             "mention": [],
         },
         "rules_files": scan.get("rules_files") or [],
         "verify": verify,
+        # How to see the project's pages here, for screenshots: {"cwd", "run", "url"}.
+        "serve": None if hints.get("never_on_host") else scan.get("serve"),
         "ci": {"wait_for_checks": bool(ci.get("wait_for_checks")), "command": None, "timeout_minutes": 90},
         # No spaces: the path goes unquoted into permission rules and commands.
         "worktree_dir": "~/%s-autopilot" % (re.sub(r"[^\w.-]+", "-", root.name).strip("-") or "repo"),
@@ -143,10 +153,10 @@ def defaults(scan):
         "team": {role: {"name": t["name"], "icon": t["icon"]} for role, t in TEAM.items()},
         "icons": "emoji",
         "output_dir": ".autopilot",
-        # A run's PRD, decisions and records go into the pull request; not for the whole world to
-        # read unless the user wants that, nor when nobody can tell who reads it. False keeps them in
-        # the clone's git directory.
-        "commit_artifacts": repo.get("visibility") in ("PRIVATE", "INTERNAL"),
+        # False: a run's PRD, decisions and records stay in the clone's git directory, and the pull request's text
+        # says what matters of them. True: they are committed, and stay in the base branch after the merge. One
+        # person's tool leaves no files in everybody's repository unless that is wanted.
+        "commit_artifacts": False,
         # Keep the session that started a run going until the run is done (plugin Stop hook).
         "goal": {"enabled": True, "max_continues": 40},
         # Compact at this share of the auto-compact window (CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in
@@ -207,6 +217,13 @@ def problems(p):
                        "autopilot/fix-{id}" % (tpl, p.get("base_branch") or "main"))
     if (p.get("commit") or {}).get("style") not in STYLES:
         out.append("commit.style must be one of " + ", ".join(STYLES))
+    if (p.get("commit") or {}).get("body") not in (None, "useful", "never"):
+        out.append("commit.body must be useful or never")
+    if (p.get("pr") or {}).get("draft") not in (None, True, False, "keep"):
+        out.append('pr.draft must be true, false or "keep"')
+    serve = p.get("serve")
+    if serve is not None and not (isinstance(serve, dict) and serve.get("run") and serve.get("url")):
+        out.append('serve must be {"cwd": ..., "run": ..., "url": ...} or null')
     if (p.get("merge") or {}).get("policy") not in MERGE_POLICIES:
         out.append("merge.policy must be one of " + ", ".join(MERGE_POLICIES))
     for role, entry in (p.get("team") or {}).items():
@@ -327,7 +344,7 @@ def permission_rules(p, plugin_scripts):
     also match a call that writes."""
     allow = ["Bash(git %s:*)" % c for c in (
         "status", "diff", "log", "show", "fetch", "rev-parse", "branch --show-current",
-        "worktree list", "add", "commit", "ls-remote", "check-ref-format", "merge-tree --write-tree")]
+        "worktree list", "add", "commit", "ls-remote", "ls-files", "check-ref-format", "merge-tree --write-tree")]
     base = p.get("base_branch") or "main"
     # Not every rebase: --exec runs any command.
     allow += ["Bash(git rebase %s)" % form for form in ("-q origin/" + base, "origin/" + base, "--continue", "--abort")]
@@ -337,16 +354,19 @@ def permission_rules(p, plugin_scripts):
             # "*" and not ":*": the latter only matches at a word boundary, never inside a name.
             allow.append("Bash(%s%s*)" % (form, prefix))
     allow += ["Bash(gh pr %s:*)" % c for c in ("view", "list", "checks", "diff", "create", "ready", "comment", "edit")]
-    allow += ["Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh run view:*)", "Bash(gh auth status:*)"]
+    allow += ["Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh run view:*)", "Bash(gh run list:*)", "Bash(gh repo view:*)", "Bash(gh auth status:*)"]
+    allow.append("Bash(mkdir -p %s/runs/*)" % (p.get("output_dir") or ".autopilot").strip("/"))
     # An installed plugin lives in a folder per version; the rule must outlive an update.
     scripts = re.sub(r"(/plugins/cache/[^/]+/[^/]+)/[^/]+/scripts$", r"\1/*/scripts", str(plugin_scripts))
     allow.append("Bash(sh %s/run *)" % scripts)
+    allow += ["Skill(autopilot:status)", "Skill(autopilot:merge)"]  # the merge itself still asks
     allow.append("Read(/%s/**)" % scripts.rsplit("/", 1)[0])  # the rules and templates
     for group in p.get("verify") or []:
         if group.get("run"):
             allow += [rule for rule in check_rules(group["run"]) if rule not in allow]
-    if (p.get("ci") or {}).get("command"):
-        allow += [rule for rule in check_rules(p["ci"]["command"]) if rule not in allow]
+    for run in ((p.get("ci") or {}).get("command"), (p.get("serve") or {}).get("run")):
+        if run:
+            allow += [rule for rule in check_rules(run) if rule not in allow]
     folder = str(Path(p.get("worktree_dir") or "~/autopilot-worktrees").expanduser())
     allow.append("Edit(/%s/**)" % folder)  # "//" starts an absolute path; covers new files too
     env = {}
@@ -355,7 +375,7 @@ def permission_rules(p, plugin_scripts):
         env[SAVER] = str(pct)
     # A push that also names the base branch, has anything after its target or forces one asks,
     # whatever the rules above allow.
-    ask = ["Bash(git push *:%s*)" % base, "Bash(git push * HEAD:* *)", "Bash(git push * +*)"]
+    ask = ["Bash(git push *:%s*)" % base, "Bash(git push * HEAD* *)", "Bash(git push * +*)"]
     return {"additionalDirectories": [folder], "allow": allow, "ask": ask, "env": env}
 
 
@@ -437,6 +457,24 @@ def apply_permissions(rules, root):
     return path, added, gone
 
 
+def follow(before, after, root):
+    """The user allowed their tests at init: a command that joins `verify` later gets its rule, one that left loses it.
+    Whatever else they changed in their settings since stays as they left it. The rules that are new."""
+    path = root / ".claude" / "settings.local.json"
+    if not before or not path.is_file() or not (read_json(record_of(root)) or {}).get("allow"):
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8").strip() or "{}")
+    except ValueError:
+        return []
+    here = data.get("permissions") or {}
+    new = [rule for rule in after["allow"] if rule not in before["allow"]]
+    if new or set(before["allow"]) - set(after["allow"]):
+        apply_permissions({key: [r for r in after[key] if r in (here.get(key) or []) or r in new]
+                           for key in ("additionalDirectories", "allow", "ask")}, root)
+    return new
+
+
 def drop_saver(profile, root):
     """Turned off: put back what the local settings held before our value; one the user set since stays."""
     path = root / ".claude" / "settings.local.json"
@@ -466,6 +504,89 @@ def exclude_runs(profile, root):
     if wanted != lines:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(wanted) + "\n", encoding="utf-8")
+
+
+def excluded(root):
+    """What stands in .git/info/exclude because of autopilot: said each time, for nobody looks there."""
+    runs = "/%s/runs/" % ((load_profile(required=False) or {}).get("output_dir") or ".autopilot").strip("/")
+    path = common_dir(root) / "info" / "exclude"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    mine = [x for x in (runs, "/.claude/settings.local.json") if x in lines]
+    return "git leaves these alone on this computer, by a line each in %s: %s" % (path, ", ".join(mine)) if mine else ""
+
+
+def without_ours(root):
+    """The local settings without what --apply added, and what that was; (None, []) when nothing was."""
+    path = root / ".claude" / "settings.local.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8").strip() or "{}")
+    except (OSError, ValueError):
+        return None, []
+    ours, gone = given(root, data), []
+    perms = data.get("permissions") or {}
+    for key in ("additionalDirectories", "allow", "ask"):
+        mine = [rule for rule in perms.get(key) or [] if rule in (ours.get(key) or [])]
+        gone += mine
+        if mine:
+            perms[key] = [rule for rule in perms[key] if rule not in mine]
+        if not perms.get(key):
+            perms.pop(key, None)
+    for key, wrote in (ours.get("env") or {}).items():
+        if (data.get("env") or {}).get(key) == wrote["value"]:
+            gone.append(key)
+            data["env"][key] = wrote["before"]
+            if wrote["before"] is None:
+                del data["env"][key]
+    return {key: value for key, value in data.items() if key not in ("permissions", "env") or value}, gone
+
+
+def remove(apply):
+    """Take out of this clone what init and the runs put there; what may be the user's work is only named."""
+    root = main_root()
+    profile = load_profile(required=False) or {}
+    folder = Path(profile.get("worktree_dir") or "~/%s-autopilot" % root.name).expanduser()
+    if folder.is_dir() and any(f.name != ".DS_Store" and (f.is_file() or any(not x.is_dir() for x in f.rglob("*"))) for f in folder.iterdir()):
+        raise SystemExit("%s still holds the folders of tasks (%s). Finish or drop those first: task.py list, then task.py finish "
+                         "<slug>. Nothing was removed" % (folder, ", ".join(sorted(f.name for f in folder.iterdir()))))
+    settings, gone = without_ours(root)
+    state = common_dir(root) / "autopilot"
+    exclude = common_dir(root) / "info" / "exclude"
+    lines = exclude.read_text(encoding="utf-8").splitlines() if exclude.is_file() else []
+    mine = ["/%s/runs/" % (profile.get("output_dir") or ".autopilot").strip("/")] + (
+        ["/.claude/settings.local.json"] if settings == {} else [])
+    found = (["%d entries in .claude/settings.local.json" % len(gone)] if gone else []) + (
+        ["%s, with your answers and the records of runs" % state] if state.is_dir() else []) + (
+        ["the empty folder %s" % folder] if folder.is_dir() else []) + (
+        ["%d line(s) in %s" % (len([x for x in lines if x in mine]), exclude)] if set(lines) & set(mine) else [])
+    prefixes = branch_prefixes(profile) if profile else []
+    branches = git("for-each-ref", "--format=%(refname:short)", *["refs/%s%s*" % (where, p) for p in prefixes
+                                                                    for where in ("heads/", "remotes/origin/")], cwd=root,
+                   check=False).splitlines() if prefixes else []
+    pictures = git("ls-remote", "origin", "refs/autopilot/pictures/*", cwd=root, check=False).split("\n") if profile else []
+    tracked = git("ls-files", (profile.get("output_dir") or ".autopilot"), cwd=root, check=False).splitlines()
+    if apply:
+        if gone:
+            path = root / ".claude" / "settings.local.json"
+            if settings:
+                path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            else:
+                path.unlink()
+                if not any(path.parent.iterdir()):
+                    path.parent.rmdir()
+        if set(lines) & set(mine):
+            exclude.write_text("".join(x + "\n" for x in lines if x not in mine), encoding="utf-8")
+        shutil.rmtree(state, ignore_errors=True)
+        if folder.is_dir():
+            shutil.rmtree(folder)  # looked at above: nothing is in it
+    print(("removed:" if apply else "would remove:") if found else "nothing of autopilot is in this clone")
+    print("\n".join("- " + x for x in found))
+    stays = (["branches: " + ", ".join(branches)] if branches else []) + (
+        ["the pictures that pull requests show, on GitHub: " + ", ".join(x.split("\t")[1] for x in pictures)] if any(pictures) else []) + (
+        ["%d committed file(s) in %s/" % (len(tracked), profile.get("output_dir") or ".autopilot")] if tracked else []) + [
+        "uv, which other programs may use, and its folders ~/.cache/uv and ~/.config/uv",
+        "after the plugin is uninstalled: ~/.claude/plugins/cache/autopilot-bright, which Claude Code leaves there",
+        *(["the git name and address set for this repository only"] if git("config", "--local", "user.email", cwd=root, check=False) else []), "where init made them: the repository on GitHub, the .gitignore", "the sign-in to GitHub (gh auth logout ends it)"]
+    print("stays, and is yours to delete:\n" + "\n".join("- " + x for x in stays))
 
 
 def get(p, dotted):
@@ -523,6 +644,9 @@ def write_profile(source, scope, changes):
     for change in changes:
         fill(profile, known, only=change.partition("=")[0])
         assign(profile, change)
+    if profile.get("verify") and "No tests yet" in str(profile.get("notes") or ""):
+        # What init writes until the first flight has added a test.
+        profile["notes"] = re.sub(r"\s*No tests yet:[^.]*\.", "", profile["notes"]).strip()
     found = problems(profile)
     if found:
         raise SystemExit("profile not saved:\n- " + "\n- ".join(found))
@@ -588,17 +712,25 @@ def main():
     sub.add_parser("validate")
     pm = sub.add_parser("permissions")
     pm.add_argument("--apply", action="store_true")
+    rm = sub.add_parser("remove")
+    rm.add_argument("--apply", action="store_true")
     args = ap.parse_args()
 
     if args.cmd == "defaults":
         emit(from_scan(args.scan))
     elif args.cmd == "write":
+        scripts, old = str(Path(__file__).resolve().parent), load_profile(required=False)
+        before = permission_rules(old, scripts) if old else None
         path, added = write_profile(args.source, args.scope, args.set)
+        new = follow(before, permission_rules(load_profile(), scripts), main_root())
         exclude_runs(load_profile(), main_root())
         drop_saver(load_profile(), main_root())
         print("saved %s profile: %s" % (args.scope, path))
+        if new:
+            print("allowed without a click, as the user agreed at init for their tests: " + ", ".join(new))
         if added:
             print("new settings, with their recommended values: " + ", ".join(added))
+        print(excluded(main_root()) or "nothing stands in .git/info/exclude")
         if args.scope == "shared":
             print("commit it so the team gets it: git add %s" % path.relative_to(main_root()))
     elif args.cmd == "show":
@@ -617,11 +749,16 @@ def main():
         if args.apply:
             drop_saver(profile, main_root())
             path, added, gone = apply_permissions(rules, main_root())
-            print("added %d rule(s) to %s" % (added, path))
+            print("%d new entries in %s, which now holds what autopilot needs: %d commands and files allowed, %d kinds of push "
+                  "that always ask, %d folder to work in%s" % (added, path, len(rules["allow"]), len(rules["ask"]), len(rules[
+                      "additionalDirectories"]), ", " + ", ".join(rules["env"]) if rules.get("env") else ""))
+            print(excluded(main_root()) or "nothing stands in .git/info/exclude")
             if gone:
                 print("took back what autopilot added earlier and needs no longer: " + ", ".join(gone))
         else:
             emit(rules)
+    elif args.cmd == "remove":
+        remove(args.apply)
     elif args.cmd == "validate":
         found = problems(load_profile())
         print("\n".join(found) if found else "profile ok")

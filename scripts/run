@@ -3,7 +3,7 @@
 #
 #   sh run task.py start login      run a script
 #   sh run -q hooks.py stop         the same, but do nothing when uv is missing (hooks)
-#   sh run --which                  print the uv that is used, exit 1 when there is none
+#   sh run --which                  print the uv that is used, or "none"
 #   sh run --setup                  install uv for this user with its official installer, and a
 #                                   Python when there is none (the caller has the user's consent)
 
@@ -41,7 +41,7 @@ setup() {
 quiet=
 case ${1:-} in
   --setup) setup; exit $? ;;
-  --which) find_uv && echo "$uv" && exit 0; exit 1 ;;
+  --which) if find_uv; then echo "$uv"; else echo none; fi; exit 0 ;;
   -q) quiet=1; shift ;;
 esac
 case ${1:-} in

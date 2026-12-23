@@ -29,14 +29,14 @@ Ein kleines Team plant, entwickelt, prüft und testet. Wenn du zurückkommst, wa
 
 ## Installation
 
-Du brauchst [Claude Code](https://code.claude.com/docs), git und die [GitHub CLI](https://cli.github.com), angemeldet mit `gh auth login`. Gib in Claude Code ein:
+Du brauchst [Claude Code](https://code.claude.com/docs), git und die [GitHub CLI](https://cli.github.com), angemeldet mit `gh auth login`. Dein Projekt muss ein Repository auf GitHub sein; ist es das noch nicht, bietet `init` an, ein privates anzulegen, und hilft dir beim Anmelden. Gib in Claude Code ein:
 
 ```
 /plugin marketplace add liangyu-git/autopilot-bright
 /plugin install autopilot@autopilot-bright
 ```
 
-Es funktioniert sofort, ohne Neustart. War Claude Code schon in einem anderen Fenster offen, gib dort `/reload-plugins` ein.
+Claude Code fragt dann, wo es installiert werden soll: Nimm die erste Zeile, **Install for you**. Es funktioniert sofort, ohne Neustart. War Claude Code schon in einem anderen Fenster offen, gib dort `/reload-plugins` ein.
 
 Richte es dann in jedem Projekt einmal ein. In einem Terminal:
 
@@ -51,7 +51,7 @@ Und in Claude Code:
 /autopilot:init
 ```
 
-Es fragt zuerst, welche Sprache du verwenden möchtest. Dann schaut es sich an, wie das Projekt funktioniert, zeigt dir eine einzige Seite mit Fragen (du kannst überall die empfohlene Antwort nehmen), prüft deinen Rechner und endet mit einer kurzen Anleitung und einem ersten Befehl zum Einfügen. Fehlt [uv](https://docs.astral.sh/uv), das die Skripte ausführt, bietet es die Installation an.
+Es fragt zuerst, welche Sprache du verwenden möchtest. Dann schaut es sich an, wie das Projekt funktioniert, stellt dir zwei oder drei Fragen auf einer Seite (du kannst überall die empfohlene Antwort nehmen), prüft deinen Rechner und endet mit einer kurzen Anleitung und einem ersten Befehl zum Einfügen. Fehlt [uv](https://docs.astral.sh/uv), das die Skripte ausführt, bietet es die Installation an.
 
 ## Dein erster Flug
 
@@ -84,7 +84,7 @@ Nach etwa einer halben Minute erscheint ein Flugzeug über deiner Statuszeile. J
 /autopilot:fix label:bug
 ```
 
-**Anders überlegt?** Gib Feedback zu einem Pull Request, den `full` geöffnet hat, und es arbeitet dort weiter:
+**Anders überlegt?** Schreib direkt unter den Bericht, was anders sein soll, und derselbe Pull Request wird aktualisiert. Später nennst du den Pull Request, hier für einen, den `full` geöffnet hat:
 
 ```
 /autopilot:full PR #12: auch als CSV exportieren
@@ -95,6 +95,7 @@ Nach etwa einer halben Minute erscheint ein Flugzeug über deiner Statuszeile. J
 | Befehl | Was er macht |
 |---|---|
 | `/autopilot:status` | Zeigt, was gerade läuft, wie weit es ist und welche Pull Requests offen sind. |
+| `/autopilot:merge #12` | Mergt ihn, löscht seinen Branch und bringt deinen Ordner auf den neuesten Stand. Eigene Worte gehen auch: `merge #12`. |
 | `/autopilot:doctor` | Prüft, ob autopilot hier ohne dich arbeiten kann, und sagt dir, wie du Hindernisse beseitigst. |
 | `/autopilot:init` | Damit änderst du deine Antworten aus der Einrichtung. |
 
@@ -103,16 +104,16 @@ Nach etwa einer halben Minute erscheint ein Flugzeug über deiner Statuszeile. J
 Eine Zeile über deiner eigenen Statuszeile, nur solange gearbeitet wird:
 
 ```
-🛫 ━━━━● Export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ Import ────○ Teilen ────🏁  1/3 stops  🔔 2 for you to confirm
+🛫 ━━━━● Export ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ Import ────○ Teilen ────🏁  1/3 stops  🔔 2 to confirm later
 ```
 
 | Du siehst | Das heißt |
 |---|---|
 | `●` `○` | Ein Stopp ist eine Story (bei `fix` ein Bug): erledigt oder noch offen. |
 | turbulence | Eine Prüfung ist fehlgeschlagen, der Fehler wird gerade behoben. |
-| holding | Der Pull Request ist offen und wartet auf die CI. |
+| holding | Der Pull Request ist offen und wartet auf die CI, oder autopilot stellt sicher, dass keine weiteren Prüfungen starten. |
 | `✕` (skipped) | Dieser Teil braucht etwas von dir. Der Rest ging weiter, und der Bericht sagt, was fehlt. |
-| `🔔` | Entscheidungen des Teams, die du vielleicht bestätigen willst. Die Arbeit wartet nicht darauf. |
+| `🔔` | Entscheidungen des Teams, die du vielleicht bestätigen willst. Die Arbeit wartet nicht darauf; der Bericht führt sie unter denselben Nummern auf. |
 | paused | Du hast es unterbrochen, oder ein Fehler ist aufgetreten. Gib `weiter` ein. |
 | stopped, needs you | Ohne dich geht es nicht weiter. Der Grund steht dahinter, und der Bericht nennt die Zeile zum Eintippen. |
 
@@ -120,16 +121,17 @@ Das Flugzeug spricht Englisch und Chinesisch; Berichte und Meldungen kommen in d
 
 ## Zurückkommen, anhalten, weitermachen
 
-- **Wenn du zurückkommst**, beginnt der Bericht mit dem, was du tun musst. Oft ist das nur eins: über den Merge entscheiden.
-- **Zum Anhalten** drück Esc und schreib `Arbeit anhalten`. Mit derselben Anfrage geht es später weiter.
-- **Nach einer Unterbrechung** schreib `weiter`. In einem neuen Terminal startest du im selben Ordner mit `claude --continue`.
+- **Wenn es angekommen ist**, klingelt das Terminal. Der Bericht beginnt mit dem, was du tun musst. Oft ist das nur eins: über den Merge entscheiden.
+- **Zum Anhalten** schreib jederzeit `Arbeit anhalten`. Mit derselben Anfrage geht es später weiter.
+- **Nach einer Unterbrechung** schreib `weiter`. In einem neuen Terminal gehst du zuerst in das Projekt (`cd <dein Projekt>`) und startest dann mit `claude --continue`.
 
 ## Wenn etwas nicht klappt
 
 | Was passiert | Was du tust |
 |---|---|
 | Es sagt, das Projekt sei nicht eingerichtet | `/autopilot:init`, dann deine Anfrage noch einmal |
-| Es hält an und fragt nach einer Berechtigung | `/autopilot:doctor` |
+| Es sagt, das sei kein Git-Repository, oder GitHub fehlt | `/autopilot:init` im Ordner des Projekts: Es bietet an, beides einzurichten |
+| Es hält an und fragt nach einer Berechtigung | Antworte, dann geht es weiter; antwortet niemand, meldet sich das Terminal mit einem Ton. Danach `/autopilot:doctor`, damit es nicht wieder passiert |
 | Es kann keinen Pull Request öffnen | `gh auth login`, mit einem Konto, das ins Repository schreiben darf |
 | Kein Flugzeug, aber die Arbeit läuft | Beende Claude Code und führe in einem Terminal im Ordner des Projekts `claude update` und dann `claude --continue` aus. Das Flugzeug kommt zurück; steht die Arbeit still, schreib `weiter` |
 | Etwas anderes | `/autopilot:doctor`, dann [ein Issue öffnen](https://github.com/liangyu-git/autopilot-bright/issues) |
@@ -145,13 +147,14 @@ claude plugin marketplace update autopilot-bright
 claude plugin update autopilot@autopilot-bright
 ```
 
-Starte Claude Code neu und gib in jedem Projekt `/autopilot:update` ein. Zum Entfernen:
+Starte Claude Code neu und gib in jedem Projekt `/autopilot:update` ein. Zum Entfernen gib zuerst in jedem Projekt `/autopilot:init entferne autopilot aus diesem Projekt` ein: Es nimmt heraus, was es hinzugefügt hat, und nennt, was bleibt (Branches, Pull Requests, uv). Dann in einem Terminal:
 
 ```
 claude plugin uninstall autopilot@autopilot-bright
+claude plugin marketplace remove autopilot-bright
 ```
 
-Was `init` in jedem Projekt in `.claude/settings.local.json` eingetragen hat (Berechtigungsregeln und `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`), bleibt dort stehen; lösch diese Zeilen, wenn du sie nicht mehr brauchst.
+Entfernst du das Plugin ohne diesen Schritt, bleiben die Berechtigungsregeln und `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in der `.claude/settings.local.json` des Projekts und die Aufzeichnungen von autopilot in `.git/autopilot`; beides kannst du von Hand löschen.
 
 ## Mehr
 

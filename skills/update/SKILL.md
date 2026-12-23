@@ -29,7 +29,8 @@ step 0 does, and save the answer in step 4 with `--set 'language="<code>"'`; it 
    their recommended value and prints their names. Ask (with `AskUserQuestion`, recommended first) only
    about a new setting whose default could surprise the user. Roles that still have the names earlier
    versions gave them are called by their job now, and step 4 takes the old names out of the file; a name
-   the user chose stays. Say so in one line. In a profile of version 2 or before, `paid_calls` and `deploy` said `never` without
+   the user chose stays. Say so in one line. Records of runs: a profile from 0.7.0 or before may have `commit_artifacts` `true` without anybody
+   having chosen it; new projects have `false` (they stay on this computer, and no files of autopilot end up in the project). Ask which they want. In a profile of version 2 or before, `paid_calls` and `deploy` said `never` without
    anybody having been asked: they are `ask` now, so a run that needs one asks at its start. Say that in one line too, and that
    `allowed` or `never` can be set.
 3. Also report what changed in the repository since init: a new base branch, a different commit

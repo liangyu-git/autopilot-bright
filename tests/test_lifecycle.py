@@ -312,13 +312,16 @@ class TakenUpTest(LifeTestCase):
 
     def test_a_bug_that_could_not_be_reproduced_can_be_tried_again(self):
         self.repo.setup_profile(commit_artifacts=False)
+        # With --delete-branch as the skill does it, without as an earlier version did.
         for how in ("--delete-branch", None):
             path, branch = self.new("fix-12", "fix", "--kind", "fix", "--id", "12")
             self.t("stage", "stopped", "--note", "could not reproduce", cwd=path)
             if how:
-                self.repo.script("task.py", "finish", "fix-12", "--force", how)
-                self.assertFalse((self.state / "runs/fix-12").exists())
-            else:  # kept by an earlier version
+                (path / ".autopilot/runs/fix-12/bug.md").write_text("not slow here: 3 ms")
+                said = self.repo.script("task.py", "finish", "fix-12", "--force", how).stdout
+                self.assertIn("runs/fix-12", said)
+                self.assertEqual((self.state / "runs/fix-12/bug.md").read_text(), "not slow here: 3 ms", "for the next try")
+            else:
                 self.repo.script("task.py", "finish", "fix-12", "--force")
                 self.assertTrue((self.state / "runs/fix-12").exists())
                 self.repo.git("branch", "-D", branch)
@@ -378,7 +381,7 @@ class StopHookTest(LifeTestCase):
         self.assertEqual(self.hook(), "")
 
     def test_a_fork_is_told_and_takes_nothing(self):
-        entry, = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"]
+        entry = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"][-1]
         self.assertIn("fork", entry["matcher"].split("|"))
         path, _ = self.new()
         transcript = Path(self.repo.tmp.name) / "fork.jsonl"

@@ -7,9 +7,9 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 # Full: idea to pull request
 
 `{scripts}` is `${CLAUDE_PLUGIN_ROOT}/scripts` and `{refs}` is `${CLAUDE_PLUGIN_ROOT}/references`.
-Read `{refs}/rules.md` first and check that this is the right place (its first section), then
+With the Read tool, each path written out (a shell variable would wait for a click), read `{refs}/rules.md` first and check that this is the right place (its first section), then
 `{refs}/team.md`, `{refs}/unattended.md` and `{refs}/review.md`. Follow them the whole way.
-Prefix every message with the role speaking (`📋 PO: ...`).
+Prefix every message with the role speaking: `🛫 Captain: ...` while the captain does, `📋 PO: ...` in the PO's stage.
 
 The captain conducts, and checkpoints every stage (rules §2). Each story is built and each review is done by a
 subagent, one after another: the next starts when the report of the last is in.
@@ -38,7 +38,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
    request. Decide nothing. At most 10 points."
 3. The PM answers every point in the PRD's **Advisor critique** section (accepted: what
    changed; declined: why) and logs scope decisions. Set the PRD's `status: ready`.
-4. `tickets.py stage prd --next "Stage 2: UX and technical design"`; commit the run folder (`docs`-style message in the profile's format); push.
+4. `tickets.py stage prd --next "Stage 2: UX and technical design"`.
 
 ## Stage 2: design (ux, architect)
 
@@ -49,7 +49,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 - The architect writes `design.md`: the modules touched, data and API changes, shared code to
   change (with every caller), migrations, performance and security notes, and how it will be
   tested. Every endpoint or field used has a source (rules §3); list the ones that do not.
-- Each non-obvious choice is a logged decision. `tickets.py stage design --next "Stage 3: epics and stories"`; commit; push.
+- Each non-obvious choice is a logged decision. `tickets.py stage design --next "Stage 3: epics and stories"`.
 
 ## Stage 3: plan (po)
 
@@ -64,7 +64,8 @@ When the request is feedback on a pull request a full run opened, go to **Change
   When every story is blocked, skip to Stage 6 with a documents-only pull request that asks for
   what is missing. With `commit_artifacts` false there is nothing to commit, so no pull request: stop (rules, "Hard
   stops") with the missing facts, and the line that gives them, in the report.
-- `tickets.py stage plan --next "Stage 4: build <first story id>"`; commit; push.
+- `tickets.py stage plan --next "Stage 4: build <first story id>"`. With `commit_artifacts` true, commit the run folder now, once for
+  the PRD, the design and the plan, and push; the next time is in Stage 6.
 
 ## Stage 4: build (dev, reviewer)
 
@@ -74,7 +75,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 1. `tickets.py mark <id> in-progress`.
 2. **Build** in a subagent (the dev): implement the story in the worktree following its
    Follows, write its tests, run the verify entries for the folders it touched, fix until they
-   pass, commit in the profile's format (story id in the body), push
+   pass, commit in the profile's format (story id in the body, unless `commit.body` is `never`), push
    (`git push -q -u origin HEAD:<branch>`). It writes its plan and a short result into the
    story file.
 3. `tickets.py mark <id> review`, then **review** in a second subagent (the reviewer), on the story's commits, per
@@ -90,7 +91,7 @@ When the request is feedback on a pull request a full run opened, go to **Change
 - Run every verify entry on the whole branch. Fix what the branch broke.
 - One whole-branch review (`{refs}/review.md` on `origin/<base>...HEAD`), mainly for what
   per-story reviews cannot see: duplication across stories, inconsistent naming, leftovers.
-- Screenshots of every changed screen, as in `quick` step 7.
+- Screenshots of every changed screen, taken and uploaded as in `quick` step 7.
 
 ## Stage 6: pull request (captain)
 
@@ -110,7 +111,7 @@ As `quick` step 9, with the table in rules §5; no commit.
 
 ## Stage 8: finish and report
 
-`cd <checkout>` as a command of its own (rules §7), then `sh {scripts}/run task.py finish <slug>`. Report as rules §8 says: the PR link, what was
+`sh {scripts}/run task.py finish <slug>`, then `cd <checkout>` as a command of its own (rules §7). Report as rules §8 says: the PR link, what was
 built (stories done, blocked, skipped), the decisions to review, verification and CI, then the
 merge question (rules §6).
 

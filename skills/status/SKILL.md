@@ -14,4 +14,10 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 3. Answer briefly, in the language the user writes in; a command alone does not tell, so then in the one
    `sh {scripts}/run config.py get language` prints. When there is no profile, say to run
    `/autopilot:init`. When a task worktree has uncommitted changes and no run is active,
-   say so: it may be a run that stopped.
+   say so: it may be a run that stopped. Decisions that wait for the user are named in words, with what to write to change them.
+   A run under "stopped, not finished" is not done, whatever its branch looks like: say what is built, what is missing, and never offer a
+   pull request for it as it is.
+   An open pull request is called ready to merge only together with what the project's rules want first (a person's review, say).
+4. For a run that is not finished, stopped ones too, end with the word that goes on with it ("continue"), and ask nothing else about it: no decision put
+   up again, no choice of how far to go. When they say so: read `${CLAUDE_PLUGIN_ROOT}/references/rules.md`, then
+   `sh {scripts}/run task.py start <slug>`, and take the run to its end as the skill of its mode says.

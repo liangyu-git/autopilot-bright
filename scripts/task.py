@@ -4,6 +4,9 @@
                                 [--language zh-Hant]  the language the user writes in
     sh run task.py rebase                       in the task's folder: onto the newest base of its run
     sh run task.py finish <slug> [--force] [--delete-branch]
+    sh run task.py tidy <slug> ...              after the merge: delete its branches, bring the user's folder up to date
+    sh run task.py remove <file> ...            in the task's folder: delete files that git knows
+    sh run task.py pictures <file> ...          in the task's folder: upload them for the pull request, print the Markdown
     sh run task.py list
     sh run task.py path <slug>
 
@@ -13,11 +16,13 @@ name given). It copies the profile's untracked files (worktree_copy, e.g. .env) 
 worktree_setup commands there, and prints JSON with the path, the branch, the base and the user's own checkout. finish is called from that checkout: it
 never removes the folder the shell stands in, and refuses a worktree with uncommitted or unpushed
 work unless --force. rebase stops at a conflict and leaves it to be solved; the same command goes on
-after that. A folder that is not a worktree of this clone is never touched.
+after that. When the user's own checkout stands on the task's branch, with nothing unsaved, start lets go of the
+branch there (no file changes) and says so. A folder that is not a worktree of this clone is never touched.
 """
 
 import argparse
 import json
+import os
 import re
 import shlex
 import shutil
@@ -27,11 +32,12 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (common_dir, current_branch, emit, git, load_profile, main_root, read_json, repo_root,  # noqa: E402
+from common import (branch_prefixes, common_dir, current_branch, emit, git, load_profile, main_root, read_json, repo_root,  # noqa: E402
                     run_of_branch, slug)
 from config import exclude_runs  # noqa: E402
-from flight import locked  # noqa: E402
-from scan import gh_json  # noqa: E402
+from flight import leave, locked  # noqa: E402
+from messages import Text, with_fix  # noqa: E402
+from scan import gh_json, origin_host  # noqa: E402
 from tickets import end, take_up  # noqa: E402
 
 
@@ -236,6 +242,26 @@ def catch_up(root, path, branch):
                      % (branch, git("log", "--format=- %s (%an)", "-10", "HEAD.." + theirs, cwd=path), path, branch))
 
 
+LET_GO = []  # what the user is told about their own folder
+
+
+def let_go(root, branch):
+    """Somebody looked at the task's branch in their own folder, and git gives a branch to one folder only. With
+    nothing unsaved there, that folder can stay at the same commit without holding the branch."""
+    holder = next((fields["worktree"] for fields in (
+        dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
+        for block in git("worktree", "list", "--porcelain", cwd=root).split("\n\n"))
+        if fields.get("branch") == "refs/heads/" + branch), None)
+    if not holder:
+        return
+    if git("status", "--porcelain", "--untracked-files=no", cwd=holder) or unpushed(Path(holder)):
+        raise SystemExit("autopilot did not start: your folder %s is on the branch %s and has work that is not committed or "
+                         "not pushed. Commit and push it, or put it away, then give the request again" % (holder, branch))
+    git("checkout", "-q", "--detach", cwd=holder)
+    LET_GO.append(Text("your folder %s was on this branch; its files are as they were, but it is on no branch now, because "
+                       "the work goes on there", str(holder)))
+
+
 def add_worktree(root, path, branch, base):
     """Make the task's folder. Returns whether the branch was there already."""
     git("worktree", "prune", cwd=root)  # a folder that was deleted by hand still holds its branch
@@ -245,6 +271,7 @@ def add_worktree(root, path, branch, base):
         fetch(root, "refs/heads/%s:refs/heads/%s" % (branch, branch))
         local = "fetched"
     if local:
+        let_go(root, branch)
         git("worktree", "add", "-q", str(path), branch, cwd=root)
     else:
         git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), "origin/" + base, cwd=root)
@@ -303,6 +330,7 @@ def cmd_start(a, profile, root):
             late_decisions(kept, records)
     run = take_up(records)
     setup = prepare(profile, root, path)
+    know += [with_fix(told, Text("git switch %s", profile.get("base_branch") or "main"), a.language) for told in LET_GO]
     # When the work so far is there, what is wrong does not stop it: the run goes as far as it can.
     emit({"path": str(path), "branch": branch, "base": base, "checkout": str(root), "resumed": resumed,
           "run": str(records) if run else None, "stage": run and run["stage"], "setup": setup, "language": a.language, "tell_the_user": stop + know})
@@ -358,7 +386,8 @@ def cmd_rebase(a, profile, root):
     p = subprocess.run(["git", "-c", "core.editor=true", "rebase", *step], cwd=str(path), stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, universal_newlines=True)
     if not p.returncode:
-        print("%s is on the newest origin/%s; the next push needs --force-with-lease" % (current_branch(path), base))
+        print("%s is on the newest origin/%s; the next push, exactly so: git push -q --force-with-lease origin HEAD:%s"
+              % (current_branch(path), base, current_branch(path)))
         return
     if not is_open():
         raise SystemExit("nothing was moved. When files are not committed, commit them first, then again.\n" + p.stdout.strip())
@@ -366,6 +395,40 @@ def cmd_rebase(a, profile, root):
     raise SystemExit("the rebase onto origin/%s stopped%s. Solve it there, `git add` the files, then `task.py rebase` again "
                      "goes on; `git rebase --abort` puts everything back.\n%s"
                      % (base, " at a conflict in " + ", ".join(files) if files else "", p.stdout.strip()))
+
+
+def hollow(path, keep):
+    """Empty a folder but for the folders that lead to `keep`."""
+    for child in path.iterdir():
+        if child.is_dir() and not child.is_symlink() and child.resolve() in (keep, *keep.parents):
+            hollow(child, keep)
+        elif child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+def sweep(profile, root):
+    """Folders of finished tasks that a shell stood in when they went: nothing is in them any more."""
+    base, here = worktree_dir(profile, root), Path.cwd().resolve()
+    for folder in base.iterdir() if base.is_dir() else []:
+        if folder.is_dir() and not folder.is_symlink() and folder.resolve() not in (here, *here.parents) and all(
+                f.is_dir() and not f.is_symlink() for f in folder.rglob("*")):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def at_odds(root, profile, branch):
+    """The open branches of other tasks that would not merge together with this one."""
+    names = [line.split("refs/heads/", 1)[-1] for line in git(
+        "ls-remote", "--heads", "origin", *["refs/heads/%s*" % p for p in branch_prefixes(profile)], cwd=root, check=False).splitlines()]
+    if branch not in names or len(names) < 2:
+        return []
+    git("fetch", "-q", "origin", *["+refs/heads/%s:refs/remotes/origin/%s" % (n, n) for n in names[:20]], cwd=root, check=False)
+    open_ones = gh_json(["pr", "list", "--state", "open", "--json", "headRefName,number"], root) or []
+    return ["#%s (%s)" % (pr["number"], pr["headRefName"]) for pr in open_ones
+            if pr["headRefName"] in names[:20] and pr["headRefName"] != branch and subprocess.run(
+                ["git", "merge-tree", "--write-tree", "origin/" + branch, "origin/" + pr["headRefName"]], cwd=str(root),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 1]
 
 
 def cmd_finish(a, profile, root):
@@ -377,10 +440,14 @@ def cmd_finish(a, profile, root):
         print("no worktree %s; nothing is left open for it" % path)
         return
     refuse_foreign(path, root)
+    # Claude Code tells a session in a worktree never to cd out of it, so that is not asked for before. After each command it
+    # asks the shell where it is, so the folder itself stays, empty, until the next command here (sweep). Windows cannot do that.
     here = Path.cwd().resolve()
-    if path.resolve() in (here, *here.parents):
-        raise SystemExit("the shell stands in %s, the folder to remove, and could run nothing after that. First, as a "
-                         "command of its own: cd %s" % (path, shlex.quote(str(root))))
+    is_inside = path.resolve() in (here, *here.parents)
+    if is_inside and os.name == "nt":
+        raise SystemExit("the shell stands in %s, the folder to remove. The work there is over. First, as a command of its own: "
+                         "cd %s" % (path, shlex.quote(str(root))))
+    os.chdir(str(root))
     branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=path, check=False)
     records, kept = run_folders(profile, root, path, a.slug)
     # The run's own state changes when it is marked done, after the last push; committing it would start
@@ -404,18 +471,150 @@ def cmd_finish(a, profile, root):
     if (dirty or ahead) and not a.force:
         raise SystemExit("worktree %s has %s; push it or pass --force" % (
             path, "changes that are not committed (%s)" % ", ".join(dirty[:5]) if dirty else "%d unpushed commit(s)" % ahead))
-    if a.delete_branch:
+    gave_up = records.is_dir() and (read_json(records / "run.json") or {}).get("stage") == "stopped"
+    if a.delete_branch and not gave_up:
         shutil.rmtree(kept, ignore_errors=True)  # nothing is left to go on with
-    elif records.is_dir() and (is_late or profile.get("commit_artifacts") is False):
+    elif records.is_dir() and (gave_up or is_late or profile.get("commit_artifacts") is False):
         shutil.rmtree(kept, ignore_errors=True)
         shutil.copytree(records, kept, ignore=shutil.ignore_patterns("tmp"))
-    git("worktree", "remove", "--force", str(path), cwd=root)
+    if is_inside:
+        hollow(path, here)
+        git("worktree", "prune", cwd=root)
+    else:
+        git("worktree", "remove", "--force", str(path), cwd=root)
     end(a.slug)
     if a.delete_branch and branch and branch != "HEAD":
         git("branch", "-D", branch, cwd=root, check=False)
     print("removed %s%s" % (path, " and branch " + branch if a.delete_branch else ""))
-    if is_late and not a.delete_branch:
+    if is_inside:
+        print("the shell stands in what was that folder, so the next command is, on its own: cd %s" % shlex.quote(str(root)))
+    clicks = (read_json(kept / "run.json") or {}).get("clicks") or []
+    if clicks:
+        print("Claude Code asked for a click %d time(s) in all; the report names each:\n- %s" % (len(clicks), "\n- ".join(clicks[-10:])))
+    for other in [] if gave_up or a.delete_branch else at_odds(root, profile, branch):
+        print("conflicts with %s, which is open too: the report says so, and that whichever is merged second is brought up to date "
+              "first (you do that when they say merge)" % other)
+    pictures = sorted(str(f) for f in kept.rglob("*") if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".webp"))
+    if pictures:
+        print("the pictures are kept: " + "\n".join([""] + pictures))
+    if gave_up:
+        print("what was found out is kept in %s" % kept)
+    elif is_late and not a.delete_branch:
         print("decisions made after the last commit are in %s; the pull request should name them" % (kept / "decisions.md"))
+
+
+def cmd_remove(a, profile, root):
+    top = repo_root()
+    if worktree_dir(profile, root).resolve() not in top.resolve().parents:
+        raise SystemExit("%s is no task's folder, and autopilot deletes nothing in another" % top)
+    git("rm", "-q", "-r", "--", *a.files)  # git refuses what is not committed: only what can be brought back goes
+    print("removed %s; commit it" % ", ".join(a.files))
+
+
+def cmd_pictures(a, profile, root):
+    """Pictures for a pull request's text. They hang on a ref of their own: no branch, no commit of the pull request, no
+    CI run, and nothing of them comes into the base branch."""
+    top = repo_root()
+    if (profile.get("pr") or {}).get("pictures") is False:
+        raise SystemExit("not uploaded: the profile says pr.pictures false. Give the user their paths")
+    if worktree_dir(profile, root).resolve() not in top.resolve().parents:
+        raise SystemExit("%s is no task's folder" % top)
+    url, host = git("remote", "get-url", "origin", cwd=root, check=False), origin_host(root)
+    name = re.search(r"([^/:]+/[^/]+?)(?:\.git)?/?$", url)
+    if not host or not name:
+        raise SystemExit("not uploaded: origin (%s) is not on GitHub. Give the user their paths" % url)
+    rows, seen = [], set()
+    for f in map(Path, a.files):
+        if f.suffix.lower() not in (".png", ".jpg", ".jpeg", ".gif", ".webp") or not f.is_file() or top.resolve() not in f.resolve().parents:
+            raise SystemExit("%s is no picture in this task's folder" % f)
+        plain = re.sub(r"[^\w.-]+", "-", f.name)
+        if plain in seen or f.stat().st_size > 5_000_000:
+            raise SystemExit("%s: %s" % (f, "two pictures have this name" if plain in seen else "larger than 5 MB"))
+        seen.add(plain)
+        rows.append("100644 blob %s\t%s" % (git("hash-object", "-w", "--no-filters", str(f.resolve()), cwd=top), plain))
+    ref = "refs/autopilot/pictures/" + slug(top.name)
+    # Earlier pictures stay: the text of a pull request or a comment may still show them.
+    before = git("ls-remote", "origin", ref, cwd=root, check=False).split("\t")[0]
+    if before:
+        git("fetch", "-q", "origin", ref, cwd=root)
+    tree = subprocess.run(["git", "mktree"], input="\n".join(rows) + "\n", cwd=str(top), stdout=subprocess.PIPE,
+                          universal_newlines=True, check=True).stdout.strip()
+    commit = git("commit-tree", tree, *(["-p", before] if before else []), "-m", "Pictures for a pull request", cwd=top)
+    p = subprocess.run(["git", "push", "-q", "origin", "%s:%s" % (commit, ref)], cwd=str(top), stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, universal_newlines=True)
+    if p.returncode:
+        raise SystemExit("not uploaded, the remote refused it. Give the user their paths instead.\n" + p.stdout.strip()[-600:])
+    for row in rows:
+        plain = row.split("\t")[1]
+        print("![%s](https://%s/%s/blob/%s/%s?raw=true)" % (Path(plain).stem, host, name.group(1), commit, plain))
+
+
+def is_known(root, tips):
+    """Whether the commit the user's folder stands at is, or went into, a pull request's or a branch that was just
+    deleted after its merge."""
+    refs = git("ls-remote", "origin", "refs/pull/*/head", cwd=root, check=False)
+    pulls = [line.split("\t")[0] for line in refs.splitlines()]
+    return git("rev-parse", "HEAD", cwd=root) in pulls or any(
+        subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", tip], cwd=str(root), stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL).returncode == 0 for tip in tips + pulls[-50:])
+
+
+def cmd_tidy(a, profile, root):
+    """After the merge the user said yes to. Whatever holds something that is not merged is left and named."""
+    main = profile.get("base_branch") or "main"
+    fetch(root)
+    tips = []
+    for name in a.slugs:
+        name = slug(name)
+        path = worktree_dir(profile, root) / name
+        kept = read_json(run_folders(profile, root, path, name)[1] / "run.json") or {}
+        kind = "fix" if name.startswith("fix-") else "feat"
+        branch = kept.get("branch") or branch_name(profile, name, kind, name[4:] if kind == "fix" else None)
+        base = kept.get("base") or main
+        if path.exists():
+            try:
+                cmd_finish(argparse.Namespace(slug=name, force=False, delete_branch=False), profile, root)
+            except SystemExit as e:
+                print("%s: left, %s" % (name, e))
+                continue
+        there = git("ls-remote", "--heads", "origin", "refs/heads/" + branch, cwd=root, check=False).split("\t")[0]
+        here = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
+        if not there and not here:
+            print("%s: no branch %s is left" % (name, branch))
+            continue
+        if not merged(root, profile, name, branch, base):
+            print("%s: left, %s is not merged as far as git and GitHub tell" % (name, branch))
+            continue
+        if there and here and there != here:
+            print("%s: left, %s is not the same here and on origin" % (name, branch))
+            continue
+        if here and current_branch(root) == branch:
+            if git("status", "--porcelain", "--untracked-files=no", cwd=root):
+                print("%s: left, your folder is on %s and has changes that are not committed" % (name, branch))
+                continue
+            git("switch", "-q", base, cwd=root)
+        if there:
+            git("push", "-q", "origin", "--delete", "refs/heads/" + branch, cwd=root)
+        if here:
+            git("branch", "-q", "-D", branch, cwd=root)
+        tips.append(here or there)
+        leave(os.environ.get("CLAUDE_CODE_SESSION_ID"), name)  # the strip would still call the pull request open
+        print("%s: deleted the merged branch %s" % (name, branch))
+    on = current_branch(root)
+    if git("status", "--porcelain", "--untracked-files=no", cwd=root):
+        print("your folder %s has changes that are not committed, so it stays as it is. Later: git switch %s, git pull" % (root, main))
+    elif on and on != main:
+        print("your folder %s is on your branch %s and stays there. For the merged work: git switch %s, git pull" % (root, on, main))
+    elif not on and git("rev-list", "-1", "HEAD", "--not", "--branches", "--remotes", cwd=root, check=False) and not is_known(root, tips):
+        print("your folder %s is on no branch and holds commits that are nowhere else, so it stays as it is" % root)
+    else:
+        moved = subprocess.run(["git", "switch", "-q", main], cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               universal_newlines=True) if not on else None
+        p = moved if moved and moved.returncode else subprocess.run(
+            ["git", "merge", "-q", "--ff-only", "origin/" + main], cwd=str(root), stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, universal_newlines=True)
+        print("your folder %s is on the newest %s" % (root, main) if p.returncode == 0 else
+              "your folder %s could not be brought up to date: %s" % (root, p.stdout.strip()))
 
 
 def cmd_list(a, profile, root):
@@ -452,6 +651,11 @@ def main():
     p.add_argument("slug")
     p.add_argument("--force", action="store_true")
     p.add_argument("--delete-branch", action="store_true")
+    p = sub.add_parser("tidy")
+    p.add_argument("slugs", nargs="+")
+    for name in ("remove", "pictures"):
+        p = sub.add_parser(name)
+        p.add_argument("files", nargs="+")
     sub.add_parser("list")
     sub.add_parser("rebase")
     p = sub.add_parser("path")
@@ -461,6 +665,7 @@ def main():
         a.slug = slug(a.slug)
     root = main_root()
     profile = load_profile(root, required=a.cmd == "start") or {}
+    sweep(profile, root)
     globals()["cmd_" + a.cmd](a, profile, root)
 
 

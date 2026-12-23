@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -204,7 +205,7 @@ class WhichSessionTest(SessionTestCase):
         self.assertEqual((self.marker()["session"], self.flights()), ("s-1", ["s-1"]))
 
     def test_a_resumed_session_is_told_where_its_run_is(self):
-        entry, = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"]
+        entry = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"][-1]
         self.assertEqual(entry["matcher"].split("|"), ["compact", "resume", "fork"])
         name = entry["hooks"][0]["command"].split()[-1]
         self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-1"
@@ -407,18 +408,36 @@ class FinishTest(RunTestCase):
         self.assertEqual(self.repo.script("hooks.py", "stop", stdin=event).stdout, "")
         self.assertFalse(strip.exists())
 
-    def test_the_folder_the_shell_stands_in_is_not_removed(self):
+    def test_a_shell_that_stands_in_the_folder_is_told_where_to_go(self):
         started = self.start("login")
         path = Path(started["path"])
         self.assertEqual(Path(started["checkout"]).resolve(), self.repo.root.resolve())
         (path / "deep").mkdir()
-        for cwd in (path, path / "deep"):
-            for force in ((), ("--force",)):
-                said = self.refused("task.py", "finish", "login", *force, cwd=cwd)
-                self.assertIn("cd %s" % self.repo.root.resolve(), said)
-        self.assertTrue(path.exists())
-        self.repo.script("task.py", "finish", "login")
-        self.assertFalse(path.exists())
+        said = self.repo.script("task.py", "finish", "login", cwd=path / "deep").stdout
+        self.assertEqual([str(f.relative_to(path)) for f in path.rglob("*")], ["deep"], "a shell can still say where it is")
+        self.assertIn("cd %s" % self.repo.root.resolve(), said)
+        self.assertNotIn(str(path), self.repo.git("worktree", "list"))
+        self.repo.script("hooks.py", "stop", stdin=json.dumps({"session_id": "s-9", "cwd": str(self.repo.root)}))
+        self.assertFalse(path.exists(), "gone when the turn ends")
+        self.assertTrue(Path(self.start("login")["path"]).is_dir(), "and the task can be taken up again")
+
+    def test_an_open_pull_request_that_would_conflict_is_named(self):
+        gh = Path(self.repo.tmp.name) / "bin/gh"
+        gh.parent.mkdir(exist_ok=True)
+        heads = []
+        for name in ("login", "logout"):
+            path = Path(self.start(name)["path"])
+            (path / "same.txt").write_text(name)
+            self.repo.git("add", "-A", cwd=path)
+            self.repo.git("commit", "-qm", "feat: x", cwd=path)
+            heads.append(self.repo.git("branch", "--show-current", cwd=path))
+            self.repo.git("push", "-q", "-u", "origin", "HEAD:" + heads[-1], cwd=path)
+        gh.write_text("#!/bin/sh\necho '%s'\n" % json.dumps([{"headRefName": h, "number": n + 1} for n, h in enumerate(heads)]))
+        gh.chmod(0o755)
+        self.repo.env["PATH"] = "%s:%s" % (gh.parent, self.repo.env["PATH"])
+        version = tuple(int(x) for x in re.findall(r"\d+", self.repo.git("--version"))[:2])
+        if version >= (2, 38):
+            self.assertIn("conflicts with #1", self.repo.script("task.py", "finish", "logout").stdout)
 
     def test_work_that_git_cannot_see_is_not_thrown_away(self):
         path = Path(self.start("login")["path"])

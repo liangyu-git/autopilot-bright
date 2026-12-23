@@ -13,6 +13,12 @@ CHINESE = {
     "%s. Fix: %s": ("%s。解決方法：%s", "%s。解决方法：%s"),
     "autopilot carries on, but look at this:": (
         "autopilot 會繼續執行，不過請留意以下事項：", "autopilot 会继续执行，不过请留意以下事项："),
+    "autopilot has work here that is not finished. Type \u201ccontinue\u201d to go on with it, unless another window is "
+    "at it, or \u201cstop the run\u201d to end it:": (
+        "autopilot 在這裡還有沒做完的工作。輸入「繼續」就接著做（別的視窗正在做的話就不用），輸入「停止這次工作」就結束它：",
+        "autopilot 在这里还有没做完的工作。输入“继续”即可接着做（别的窗口正在做的话就不用），输入“停止这次工作”即可结束它："),
+    "autopilot has arrived: %s": ("autopilot 已抵達：%s", "autopilot 已抵达：%s"),
+    "autopilot needs you: %s": ("autopilot 在等你：%s", "autopilot 在等你：%s"),
     # the plugin
     "autopilot %s is out": ("autopilot 有新版本 %s", "autopilot 有新版本 %s"),
     "when this run is over, in a terminal: claude plugin marketplace update autopilot-bright, then claude plugin "
@@ -103,6 +109,11 @@ CHINESE = {
         "初次設定後，專案的測試指令或 CI 有變動；這次仍會使用當時存下的檢查",
         "初次设置后，项目的测试命令或 CI 有变动；这次仍会使用当时保存的检查"),
     "/autopilot:update": ("執行 /autopilot:update", "运行 /autopilot:update"),
+    # the user's own folder
+    "your folder %s was on this branch; its files are as they were, but it is on no branch now, because the work goes on there": (
+        "你的資料夾 %s 原本在這個分支上；檔案都沒有變，只是現在不在任何分支上，因為工作要在這個分支繼續",
+        "你的文件夹 %s 原本在这个分支上；文件都没有变，只是现在不在任何分支上，因为工作要在这个分支继续"),
+    "git switch %s": ("要回到原本的分支，執行 git switch %s", "要回到原来的分支，运行 git switch %s"),
     # the steps a hook may stop (rehearse.py)
     "start a task": ("開始工作", "开始工作"),
     "commit": ("commit", "commit"),
@@ -118,6 +129,14 @@ CHINESE = {
     "comment on a pull request": ("在 pull request 留言", "在 pull request 留言"),
     "record a decision": ("記錄決定", "记录决定"),
     "finish the task": ("結束工作", "结束工作"),
+    "write the diff for the reviewer": ("寫出要審查的差異", "写出要审查的差异"),
+    "list the files": ("列出檔案", "列出文件"),
+    "add files to a commit": ("把檔案加入 commit", "把文件加入 commit"),
+    "delete a file": ("刪除檔案", "删除文件"),
+    "find a browser": ("尋找瀏覽器", "查找浏览器"),
+    "upload the screenshots": ("上傳擷取的畫面", "上传截图"),
+    "take a screenshot": ("擷取畫面", "截取屏幕"),
+    "start the project's own server": ("啟動專案的伺服器", "启动项目的服务器"),
 }
 
 

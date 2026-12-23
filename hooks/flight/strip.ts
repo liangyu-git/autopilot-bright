@@ -20,6 +20,8 @@ export type Flight = {
   checks: string[]
   /** The session stopped with nothing in the background that would wake it. */
   resting?: boolean
+  /** Every check there is has passed, and the run only makes sure that no other starts. */
+  settling?: boolean
   event?: { kind: 'done' | 'skipped'; name: string; at: number }
   view: {
     stops: Stop[]
@@ -31,6 +33,8 @@ export type Flight = {
     waiting: number
     pr: number | null
     note: string
+    /** It stopped because the person asked for it. */
+    asked?: boolean
   }
 }
 
@@ -44,13 +48,17 @@ export type Moment = {
   isRough?: boolean
   /** Claude stopped with nothing running in the background. */
   isPaused?: boolean
+  /** The person interrupted the turn that was to end with the report. */
+  isUnread?: boolean
+  /** No line of Claude's own says what is being done: it rests while an agent works. */
+  isAlone?: boolean
   /** The applause for a landing the person is there to see. */
   isApplauded?: boolean
 }
 
 const EVENT_MS = 8000
 /** Names in full as far as they fit, then cut shorter. */
-const NAME_CELLS = [28, 18, 12]
+const NAME_CELLS = [28, 18, 12, 8]
 /** News up to this long is said whole beside the plane, or the route gives way; longer news is cut. */
 const NEWS_CELLS = 40
 /** The leg being flown: long enough, in a wide window, for such news on one side of the plane. */
@@ -200,12 +208,15 @@ const STAGES: Record<string, keyof Words> = {
 const statusOf = (flight: Flight, words: Words, moment: Moment): Piece & { isNews?: boolean } => {
   const { view, event } = flight
   const say = (key: keyof Words, values: Record<string, string | number> = {}) => fill(words[key], values)
+  // Interrupted between the landing and the report: the work is there, and nobody has told about it.
+  if (view.phase === 'landed' && moment.isUnread) return { text: say('unread'), color: 'warning', bold: true, isNews: true }
   if (view.phase === 'landed') {
     const text = view.pr ? say('landedPr', { pr: view.pr }) : say('landed')
     const claps = moment.isStill ? 3 : 1 + (moment.tick % 4)
 
     return { text: moment.isApplauded ? `${text} ${'👏'.repeat(claps)}${'  '.repeat(4 - claps)}` : text, color: 'success', bold: true, isNews: true }
   }
+  if (view.phase === 'stopped' && view.asked) return { text: say('halted'), dim: true, isNews: true }
   if (view.phase === 'stopped') {
     const text = say('stopped', { note: clean(view.note) }).replace(/[:：]\s*$/, '')
 
@@ -216,11 +227,12 @@ const statusOf = (flight: Flight, words: Words, moment: Moment): Piece & { isNew
   if (event && moment.now - event.at < EVENT_MS) {
     return { text: say(event.kind, { stop: cut(clean(event.name), 24) }), color: event.kind === 'done' ? 'success' : 'warning', bold: true, isNews: true }
   }
-  if (view.phase === 'hold') return { text: `${say('hold')} ${lasted(view.since, moment.now)}`, color: 'warning', bold: true, isNews: true }
+  if (view.phase === 'hold') return { text: flight.settling ? say('settling') : `${say('hold')} ${lasted(view.since, moment.now)}`, color: 'warning', bold: true, isNews: true }
   const current = view.stops.find(stop => stop.state === 'now')
   const text = current ? say('to', { stop: cut(clean(current.name), 24) }) : say(STAGES[view.stage] ?? 'build')
 
-  return { text, bold: true }
+  // Before the stops are known, and on a direct flight, the row has nothing else to tell.
+  return { text, bold: true, isNews: moment.isAlone && view.stops.length === 0 }
 }
 
 /**
@@ -242,7 +254,8 @@ export const strip = (flight: Flight, moment: Moment): Piece[] => {
   const counted = all ? fill(words.count, { n: done, all }) + (skipped ? ` · ${fill(words.skips, { n: skipped })}` : '') : ''
   const count: Piece[] = counted ? [gap, { text: counted, dim: true }] : []
   const bell = (text: string): Piece[] => (view.waiting ? [gap, { text: `🔔 ${text}`, color: 'warning' }] : [])
-  const long = bell(fill(words.waiting, { n: view.waiting }))
+  const isReported = view.phase === 'landed' || view.phase === 'stopped'
+  const long = bell(fill(isReported ? words.reported : words.waiting, { n: view.waiting }))
   const short = bell(String(view.waiting))
 
   const legsDone = done + skipped
@@ -253,6 +266,8 @@ export const strip = (flight: Flight, moment: Moment): Piece[] => {
 
   const plans = [
     ...NAME_CELLS.map(cells => ({ route: legsOf(flight, words, cells), of: flight, hasNames: true, ring: long })),
+    // Names tell more than the words beside the bell.
+    ...NAME_CELLS.slice(2).map(cells => ({ route: legsOf(flight, words, cells), of: flight, hasNames: true, ring: short })),
     { route: legs, of: flight, hasNames: false, ring: long },
     { route: legs, of: flight, hasNames: false, ring: short },
     { route: whole, of: overall, hasNames: false, ring: short },
@@ -275,7 +290,7 @@ export const work = (flight: Flight): string | undefined => {
   if (view.phase === 'landed' || view.phase === 'stopped') return undefined
   const words = wordsFor(flight.language, flight.words)
   const current = view.stops.find(stop => stop.state === 'now')
-  const doing = view.phase === 'hold' ? words.hold : words[STAGES[view.stage] ?? 'build']
+  const doing = view.phase === 'hold' ? (flight.settling ? words.settling : words.hold) : words[STAGES[view.stage] ?? 'build']
 
   return `${clean(flight.team[view.role] ?? flight.captain)} · ${doing}${current ? ` · ${cut(clean(current.name), 24)}` : ''}`
 }

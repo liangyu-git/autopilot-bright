@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -42,10 +43,10 @@ PENDING = run(status="IN_PROGRESS", conclusion="")
 
 
 class ChecksTest(unittest.TestCase):
-    def wait(self, *answers, minutes=None, limit=90):
+    def wait(self, *answers, minutes=None, limit=90, workflows=None):
         """Exit code and output with the script's own times: a look every 15 seconds. An answer is a list of
         checks, a dict for the whole reply, or None for an error; the last one stays."""
-        clock, self.looks = Clock(), 0
+        clock, self.looks, self.settled = Clock(), 0, []
 
         def gh(args, **_):
             answer = answers[min(self.looks, len(answers) - 1)]
@@ -57,7 +58,9 @@ class ChecksTest(unittest.TestCase):
         out = io.StringIO()
         argv = ["checks.py", "12"] + (["--minutes", str(minutes)] if minutes else [])
         with mock.patch.object(checks, "time", clock), mock.patch.object(checks.subprocess, "run", gh), \
-                mock.patch.object(checks, "git", lambda *a: HEAD), mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(checks, "git", lambda *a: HEAD), mock.patch.object(checks, "repo_root", lambda: "."), \
+                mock.patch.object(checks, "expected", lambda root: workflows), \
+                mock.patch.object(checks.flight, "settle", self.settled.append), mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(checks, "load_profile", lambda required: {"ci": {"timeout_minutes": limit}}), \
                 contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as end:
             checks.main()
@@ -78,6 +81,30 @@ class ChecksTest(unittest.TestCase):
         slow = [[run("label", status="QUEUED", conclusion="")]] * 20
         code, text = self.wait(*(slow + [[run("label")]] * 8 + [[run("label"), run(conclusion="FAILURE", number=2)]]))
         self.assertEqual(code, 1, text)
+
+    def test_once_every_workflow_has_reported_a_short_look_is_enough(self):
+        code, text = self.wait([PENDING], [PENDING], [run()], workflows={"ci"})
+        self.assertEqual(code, 0, text)
+        self.assertLess(self.minutes, 1.6)
+        self.assertEqual(self.settled, [True], "the strip says that it only makes sure")
+        self.assertEqual(self.wait([PENDING], [run()], workflows={"ci", "e2e"})[0], 0)
+        self.assertGreaterEqual(self.minutes, 3, "one of them has not reported")
+        # A job that needs the first one appears only when that is through.
+        code, text = self.wait([run()], [run(), run("deploy", status="QUEUED", conclusion="", number=2)],
+                               [run(), run("deploy", conclusion="FAILURE", number=2)], workflows={"ci"})
+        self.assertEqual((code, self.settled), (1, [True, False]), text)
+
+    def test_the_workflows_that_will_report_are_read_from_their_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / ".github/workflows"
+            self.assertIsNone(checks.expected(root))
+            folder.mkdir(parents=True)
+            (folder / "a.yml").write_text("name: 'The CI'  # x\non:\n  pull_request:\n")
+            (folder / "b.yaml").write_text("on: [push, pull_request]\n")
+            (folder / "c.yml").write_text("name: nightly\non:\n  schedule: []\n")
+            self.assertEqual(checks.expected(root), {"The CI", ".github/workflows/b.yaml"})
+            (folder / "d.yml").write_text("on:\n  workflow_run:\n    workflows: [The CI]\n")
+            self.assertIsNone(checks.expected(root))
 
     def test_a_second_workflow_that_starts_late_still_counts(self):
         code, text = self.wait([run()], [run(), run("e2e", status="QUEUED", conclusion="", number=2)],
@@ -169,6 +196,11 @@ class ChecksTest(unittest.TestCase):
         p = repo.script("checks.py", "#12", check=False)
         self.assertEqual(p.returncode, 1, p.stderr)
         self.assertIn("ci / test: failure https://", p.stdout)
+        # Before a merge the user's folder stands somewhere else.
+        elsewhere = reply["headRefOid"]
+        repo.git("commit", "-q", "--allow-empty", "-m", "chore: go on")
+        self.assertEqual(repo.script("checks.py", "12", "--first", "0", "--minutes", "0", check=False).returncode, 5)
+        self.assertEqual(repo.script("checks.py", "12", "--head", elsewhere, check=False).returncode, 1)
 
 
 if __name__ == "__main__":

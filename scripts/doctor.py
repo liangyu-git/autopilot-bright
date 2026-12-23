@@ -101,6 +101,14 @@ def snapshot(root):
             "commands": hashlib.sha256(json.dumps(checks_found).encode()).hexdigest()}
 
 
+def knows_the_checks(root, profile):
+    """Whether everything the project offers as a check by now is in the profile already."""
+    from scan import ci_run_steps, commands
+    found = profile_mod.defaults({"commands": commands(root)[0], "ci_steps": ci_run_steps(root)})["verify"]
+    plain = lambda entries: {(e.get("cwd") or ".", profile_mod.plain_form(e["run"])) for e in entries}  # noqa: E731
+    return bool(found) and plain(found) <= plain(profile.get("verify") or [])
+
+
 def snapshot_path(root):
     return common_dir(root) / "autopilot" / "environment.json"
 
@@ -148,6 +156,8 @@ def preflight(root, profile, language="en"):
     for r in basics(root) + profile_checks(root, profile):
         if r["state"] == "fail":
             tell(r["detail"], r["fix"], know if r["check"] == "github" else stop)
+        elif r["check"] == "verify" and "No tests yet" in str(profile.get("notes") or ""):
+            continue  # the user chose at init that the first flight adds one
         elif r["state"] == "warn" and r["check"] == "verify":
             tell(r["detail"], r["fix"])
     latest = None if stop else newer_version(root)
@@ -178,6 +188,8 @@ def preflight(root, profile, language="en"):
             now["hooks"] = "" if code else now["hooks"]
     if is_updated:
         remember(root, dict(now, email=before.get("email")))
+    elif now["commands"] != before.get("commands") and knows_the_checks(root, profile):
+        remember(root, dict(now, email=before.get("email"), hooks=before.get("hooks")))  # a run added the test and saved its command
     elif now["commands"] != before.get("commands"):
         tell(Text("the project's test commands or CI changed since init; this run still uses the checks saved then"),
              Text("/autopilot:update"))
@@ -289,6 +301,25 @@ def checks(root):
     return out
 
 
+def print_clicks(root):
+    """The commands of the last runs that waited for a person, whole: what a fix has to look at."""
+    runs = []
+    for f in (common_dir(root) / "autopilot").glob("runs/*/run.json"):
+        state = read_json(f) or {}
+        runs.append((f.stat().st_mtime, state.get("slug"), state.get("clicks") or []))
+    for f in (common_dir(root) / "autopilot").glob("active/*.json"):
+        state = read_json(f) or {}
+        runs.append((f.stat().st_mtime, state.get("slug"), state.get("clicks") or []))
+    for _, name, clicks in sorted(runs, key=lambda run: run[0])[-5:]:
+        if clicks:
+            print("run %s waited for a click:" % name)
+        for click in clicks:
+            is_text = "<<" in click and re.search(r"\{[^{}]*[\"']", click)
+            print("  - %s\n    %s" % (click, "why: a quote follows a { in a text, and Claude Code asks about that whatever the rules "
+                                     "allow. The text goes into a file instead: --text-file, --script, git commit -F" if is_text else
+                                     "is there a rule for it (config.py permissions), or a plainer form (unattended.md)?"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", action="store_true")
@@ -305,6 +336,7 @@ def main():
             print("[%-4s] %-14s %s" % (r["state"], r["check"], r["detail"]))
             if r["state"] != "ok" and r["fix"]:
                 print("        fix: " + r["fix"])
+        print_clicks(root)
     # A finding is an answer, not an error: only the preflight of a run stops anything.
 
 
