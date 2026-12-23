@@ -23,7 +23,7 @@ A small team plans, builds, reviews and tests it. You come back to a pull reques
 
 - **It works the way your repository works**: your commit format, branch names, tests and CI.
 - **It asks nothing on the way.** The team decides, and the pull request lists every decision, starting with the ones worth a look.
-- **It merges only when you say so, and never deploys or spends money.** It never touches the files you have open.
+- **It merges, deploys or spends money only when you say so.** It never touches the files you have open.
 
 ## Install
 
