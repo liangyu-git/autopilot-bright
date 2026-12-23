@@ -116,14 +116,14 @@ def main():
             print("  %-28s %-6s %-10s PR %s%s" % (t["slug"], r.get("mode"), r.get("stage"),
                                                   r.get("pr") or "-", "  (uncommitted changes)" if t["dirty"] else ""))
             if r.get("to_confirm"):
-                print("    decisions that wait for the user: %s" % ", ".join(r["to_confirm"]))
+                print("    decisions the user may want to look at: %s (tickets.py confirm --run %s tells them)" % (", ".join(r["to_confirm"]), r["slug"]))
     for r in report["stopped"]:
         print("stopped, not finished: %s (%s%s)%s\n  request: %s\n  next would be: %s\n  records: %s\n  goes on when the user says so or "
               "gives the request again: task.py start %s" % (
                   r["slug"], r["mode"], ", " + r["stories"] if r["stories"] else "", ": " + r["note"] if r["note"] else "",
                   " ".join((r["request"] or "").split())[:200], r["next"] or "-", r["records"], r["slug"]))
         if r["to_confirm"]:
-            print("  decisions that wait for the user: %s" % ", ".join(r["to_confirm"]))
+            print("  decisions the user may want to look at: %s (tickets.py confirm --run %s tells them)" % (", ".join(r["to_confirm"]), r["slug"]))
     if "open_prs" in report:
         print("open autopilot PRs: %d" % len(report["open_prs"]))
         for pr in report["open_prs"]:

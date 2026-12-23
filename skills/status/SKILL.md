@@ -1,6 +1,6 @@
 ---
 name: status
-description: Shows where autopilot stands in the current repository - plugin version, profile, team, task worktrees with each run's stage, and open autopilot pull requests. Use when the user asks for autopilot status, what autopilot is doing, which runs are open, or how far a run got.
+description: Shows where autopilot stands in the current repository - plugin version, profile, team, task worktrees with each run's stage, and open autopilot pull requests. Use when the user asks for autopilot status, what autopilot is doing, which runs are open, how far a run got, or which decisions of a run they can look at ("decisions", 「看決定」).
 allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUGIN_ROOT}/**), Bash(gh auth status)
 ---
 
@@ -14,7 +14,9 @@ allowed-tools: Bash(sh ${CLAUDE_PLUGIN_ROOT}/scripts/run *), Read(/${CLAUDE_PLUG
 3. Answer briefly, in the language the user writes in; a command alone does not tell, so then in the one
    `sh {scripts}/run config.py get language` prints. When there is no profile, say to run
    `/autopilot:init`. When a task worktree has uncommitted changes and no run is active,
-   say so: it may be a run that stopped. Decisions that wait for the user are named in words, with what to write to change them.
+   say so: it may be a run that stopped. Decisions that the user may want to look at are told in words, with what to write to change them:
+   `sh {scripts}/run tickets.py confirm --run <slug>` prints them. When they agree with some, record it with the same command and their
+   numbers, or `all`; only what they agreed to in words.
    A run under "stopped, not finished" is not done, whatever its branch looks like: say what is built, what is missing, and never offer a
    pull request for it as it is.
    An open pull request is called ready to merge only together with what the project's rules want first (a person's review, say).

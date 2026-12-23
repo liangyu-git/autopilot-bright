@@ -38,6 +38,75 @@ class DecisionsTest(LifeTestCase):
         self.assertEqual((json.loads(self.t("show", cwd=path))["to_confirm"], self.bell()), ([], 0))
         self.assertIn("D-1, D-2", self.refused("tickets.py", "decide", "--by", "pm", "--text", "x", "--replaces", "D-9", cwd=path))
 
+    def three(self):
+        path, _ = self.new()
+        for text in ("CSV | with BOM", "Newest first", "No limit"):
+            self.t("decide", "--by", "pm", "--text", text, "--why", "w: " + text, "--instead", "other", "--review", cwd=path)
+        return path
+
+    def test_the_user_reads_the_decisions_and_the_bell_counts_down(self):
+        path = self.three()
+        told = self.t("confirm", cwd=path)
+        self.assertIn("PM\n  decided: CSV | with BOM\n  why: w: CSV | with BOM\n  instead of: other", told)
+        self.assertEqual((told.count("decided:"), self.bell()), (3, 3), "to look settles nothing")
+        self.assertIn("confirmed D-1, D-3; still waiting: D-2", self.t("confirm", "d-1,3", cwd=path))
+        self.assertEqual((self.bell(), json.loads(self.t("show", cwd=path))["to_confirm"]), (1, ["D-2"]))
+        self.assertEqual(self.t("confirm", cwd=path).count("decided:"), 1)
+        self.t("stage", "build", "--next", "x", cwd=path)
+        self.assertEqual(self.bell(), 1, "it stays so when the run goes on")
+        self.assertIn("none is left", self.t("confirm", "all", cwd=path))
+        self.assertIn("No decision waits", self.t("confirm", "all", cwd=path))
+        self.assertIn("No decision waits", self.t("confirm", cwd=path))
+        self.assertEqual(self.bell(), 0)
+        self.assertIn("No decision waits for the user", self.t("stage", "done", cwd=path))
+
+    def test_the_log_only_grows(self):
+        path = self.three()
+        log = Path(path) / ".autopilot/runs/login/decisions.md"
+        before = log.read_text(encoding="utf-8")
+        self.t("confirm", "D-2", cwd=path)
+        self.assertTrue(log.read_text(encoding="utf-8").startswith(before))
+        self.assertIn("| D-4 | User | Agreed with D-2 |", log.read_text(encoding="utf-8"))
+        self.assertIn("D-1, D-2, D-3, D-4", self.refused("tickets.py", "confirm", "D-9", cwd=path))
+
+    def test_another_window_may_confirm_and_takes_nothing_over(self):
+        self.three()
+        self.repo.env["CLAUDE_CODE_SESSION_ID"] = "s-2"
+        self.assertIn("D-1 of run login", self.t("confirm"))
+        self.t("confirm", "D-1")
+        self.assertEqual((self.bell(), self.marker()["session"]), (2, "s-1"))
+        self.assertFalse((self.state / "flights/s-2.json").exists())
+
+    def test_after_the_end_it_still_counts_and_nothing_rings_again(self):
+        self.repo.setup_profile(commit_artifacts=False)
+        path = self.three()
+        self.t("stage", "done", cwd=path)
+        self.hook("stop")
+        for step in range(2):
+            self.assertIn("still waiting", self.t("confirm", "--run", "login", "D-%d" % (step + 1)))
+            self.assertEqual(self.bell(), 2 - step)
+            if not step:
+                self.repo.script("task.py", "finish", "login", "--force")
+        flight = json.loads((self.state / "flights/s-1.json").read_text())
+        self.assertEqual((flight["rang"], flight["view"]["phase"], self.hook("stop")), (True, "landed", ""))
+        (self.state / "flights/s-1.json").unlink()
+        self.assertIn("run that is over: login.", self.t("confirm"))
+        self.assertIn("none is left", self.t("confirm", "--run", "login", "all"))
+        self.assertFalse((self.state / "flights/s-1.json").exists(), "the strip was put away")
+        self.assertIn("no records of a run gone", self.refused("tickets.py", "confirm", "--run", "gone", "all"))
+
+    def test_with_several_runs_the_numbers_need_a_name(self):
+        for name in ("one", "two"):
+            path = self.start(name)["path"]
+            self.t("new", "--slug", name, "--mode", "fix", "--request", "x", cwd=path)
+            self.t("decide", "--by", "qa", "--text", "t " + name, "--review", cwd=path)
+        self.assertEqual((self.bell(), self.t("confirm", cwd=path).count("decided:")), (2, 2), "what the bell counts")
+        self.assertIn("name the run", self.refused("tickets.py", "confirm", "D-1", cwd=path))
+        self.t("confirm", "--run", "one", "D-1", cwd=path)
+        self.assertEqual(self.bell(), 1)
+        self.t("confirm", "all")
+        self.assertEqual(self.bell(), 0)
+
     def test_a_stop_the_user_asked_for_does_not_need_them(self):
         path, _ = self.new()
         self.t("stage", "stopped", "--asked", cwd=path)

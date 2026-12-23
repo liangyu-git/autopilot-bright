@@ -104,7 +104,7 @@ En une demi-minute environ, un avion apparaît au-dessus de votre barre d’éta
 Une ligne au-dessus de votre propre barre d’état, uniquement pendant un travail :
 
 ```
-🛫 ━━━━● exporter ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ importer ────○ partager ────🏁  1/3 stops  🔔 2 to confirm later
+🛫 ━━━━● exporter ━━━━━━━━━━━━━━✈╌╌ ╌╌╌ ╌╌╌ ╌╌╌ ○ importer ────○ partager ────🏁  1/3 stops  🔔 2 to look at: type “decisions”
 ```
 
 | Vous voyez | Cela signifie |
@@ -113,7 +113,7 @@ Une ligne au-dessus de votre propre barre d’état, uniquement pendant un trava
 | turbulence | Une vérification a échoué, la correction est en cours. |
 | holding | La pull request est ouverte et attend la CI, ou vérifie qu’aucun autre contrôle ne démarre. |
 | `✕` (skipped) | Cette partie a besoin de vous. Le reste a continué, et le rapport dit quoi fournir. |
-| `🔔` | Des décisions de l’équipe que vous voudrez peut-être confirmer. Elles ne bloquent rien ; le rapport les liste avec les mêmes numéros. |
+| `🔔` | Des décisions de l’équipe que vous voudrez peut-être regarder. Elles ne bloquent rien. Tapez « decisions » pour les voir ; dites lesquelles vous conviennent et le nombre diminue. Le rapport les liste avec les mêmes numéros. |
 | paused | Vous l’avez interrompu, ou une erreur s’est produite. Tapez `continue`. |
 | stopped, needs you | Impossible de continuer sans vous. La raison est indiquée à côté, et le rapport donne la ligne à taper. |
 

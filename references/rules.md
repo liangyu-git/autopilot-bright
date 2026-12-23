@@ -112,6 +112,11 @@ From here to the pull request link:
   record it (`tickets.py allow` for a yes, `decide --by captain` for a change of plan) and go on with the stage in the
   task worktree. It is no reason to leave the run or to work outside it; only their wish to stop ends it. When the
   run is over already, `task.py start <slug>` takes it up again first: what they allow or ask for is done in the run.
+- **The strip's 🔔 counts the decisions you marked with `--review`.** When the user asks for them ("decisions", 「看決定」),
+  `sh {scripts}/run tickets.py confirm` prints them (after the end with `--run <slug>`): tell each in plain words with its number, what was decided, why and what
+  the other way was, and that they need not answer. When they agree, record it at once, also after the run's end:
+  `sh {scripts}/run tickets.py confirm --run <slug> D-1,D-3`, or `all`. Only what they agreed to in words, never for them.
+  What they want otherwise is a new decision with `--replaces`, and the change. Then go on.
 - **Hard stops** end a run early (end of this file).
 
 ## 2. Checkpoint every stage, keep the context small
@@ -325,7 +330,7 @@ The user was away and reads this first, in the language they write in:
    `/autopilot:full PR #12: the API for sharing is described in <link>`.
 3. **You may want to look at**, only when there is something: the decisions that still wait (`tickets.py show`, `to_confirm`;
    the same number as the plane's 🔔), this run's only, each in a sentence with its number, also when the run was stopped (one that
-   replaced another names it: "D-2, in place of D-1"), "nothing to do if you agree", and the line that changes it.
+   replaced another names it: "D-2, in place of D-1"), "nothing to do if you agree", and the line that changes it. When they answer that they agree, §1 says how to record it.
 4. **To try it yourself**, when there is something to see or run: lines that leave the branch free. With the branch itself in
    their folder, git keeps the next change off it.
    `git fetch -q origin`, `git switch --detach origin/<branch>`, the command that starts the project, and to go back

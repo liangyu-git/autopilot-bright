@@ -456,8 +456,8 @@ test('agents the person stopped leave the run paused', async ($, on) => {
 })
 
 test('a decision waits until the report is there, and a report that was cut off is asked for', async () => {
-  expect(words(flight({ waiting: 1 }), at(200))).toContain('1 項等你回來確認')
-  expect(words(flight({ phase: 'landed', waiting: 1 }), at(200))).toContain('1 項待確認，見報告')
+  expect(words(flight({ waiting: 1 }), at(200))).toContain('1 個決定可以看看：輸入「看決定」')
+  expect(words(flight({ phase: 'landed', waiting: 1 }), at(200))).toContain('1 個決定可以看看，見報告')
   const cutOff = words(flight({ phase: 'landed', pr: 12 }), at(200, { isUnread: true }))
   expect(cutOff).toContain('輸入「繼續」看報告')
   expect(cutOff).not.toContain('開好了')
