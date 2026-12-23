@@ -57,10 +57,16 @@ def branch_name(profile, slug, kind, ident):
     return name
 
 
-def merged(root, profile, name, branch, base):
-    """How the branch's work reached the base already (a sentence), or None: it did not, or nobody can tell."""
-    tip = git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False) or git(
+def tip_of(root, branch):
+    """The branch's last commit, here or else on origin; empty when there is no such branch."""
+    return git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False) or git(
         "ls-remote", "--heads", "origin", "refs/heads/" + branch, cwd=root, check=False).split("\t")[0]
+
+
+def merged(root, profile, name, branch, base, tip=None):
+    """How the branch's work reached the base already (a sentence), or None: it did not, or nobody can tell.
+    `tip`: what tip_of() has just said."""
+    tip = tip_of(root, branch) if tip is None else tip
     for pr in gh_json(["pr", "list", "--head", branch, "--state", "merged",
                        "--json", "number,headRefOid,isCrossRepository"], root) or []:
         if pr.get("isCrossRepository"):
@@ -125,23 +131,19 @@ def abandoned(kept):
     return state.get("stage") == "stopped" and not state.get("pr")
 
 
-def exists(root, branch):
-    return bool(git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root, check=False)
-                or git("ls-remote", "--heads", "origin", "refs/heads/" + branch, cwd=root, check=False))
-
-
 def refuse_merged(a, profile, root, branch, base, path):
     """More work on a merged branch would never reach the base: name a start that is free."""
-    why = merged(root, profile, a.slug, branch, base)
-    if not why and not path.exists() and not exists(root, branch):
+    tip = tip_of(root, branch)
+    why = merged(root, profile, a.slug, branch, base, tip)
+    if not why and not path.exists() and not tip:
         why = recorded(root, profile, a.slug, base)
     if not why:
         return
     for n in range(2, 1000):
         name, ident = "%s-%d" % (a.slug, n), "%s-%d" % (a.id or a.slug, n)
         other = "%s-%d" % (a.branch, n) if a.branch else branch_name(profile, name, a.kind, ident if a.id else None)
-        if not (worktree_dir(profile, root) / name).exists() and not exists(root, other) \
-                and not recorded(root, profile, name, base) and not merged(root, profile, name, other, base):
+        if not (worktree_dir(profile, root) / name).exists() and not tip_of(root, other) \
+                and not recorded(root, profile, name, base) and not merged(root, profile, name, other, base, ""):
             break
     again = "task.py start " + name + (" --kind fix" if a.kind == "fix" else "") + (
         " --id " + shlex.quote(ident) if a.id else "") + (" --base " + a.base if a.base else "") + (
@@ -320,7 +322,7 @@ def cmd_start(a, profile, root):
     with locked(common_dir(root) / "autopilot" / "start"):
         exclude_runs(profile, root)  # with a shared profile nobody ran config.py write in this clone
         resumed = is_there or add_worktree(root, path, branch, base)
-    if not stop:
+    if not stop and resumed:  # a branch that was made just now is one that origin does not have
         catch_up(root, path, branch)
     records, kept = run_folders(profile, root, path, a.slug)
     if kept.is_dir() and resumed:
@@ -411,10 +413,19 @@ def hollow(path, keep):
 def sweep(profile, root):
     """Folders of finished tasks that a shell stood in when they went: nothing is in them any more."""
     base, here = worktree_dir(profile, root), Path.cwd().resolve()
+    is_left = False
     for folder in base.iterdir() if base.is_dir() else []:
-        if folder.is_dir() and not folder.is_symlink() and folder.resolve() not in (here, *here.parents) and all(
-                f.is_dir() and not f.is_symlink() for f in folder.rglob("*")):
-            shutil.rmtree(folder, ignore_errors=True)
+        if folder.is_dir() and not folder.is_symlink() and all(f.is_dir() and not f.is_symlink() for f in folder.rglob("*")):
+            if folder.resolve() not in (here, *here.parents):
+                shutil.rmtree(folder, ignore_errors=True)
+            is_left = is_left or folder.exists()
+    if not is_left and leftover(root).exists():
+        leftover(root).unlink()
+
+
+def leftover(root):
+    """Is there while `sweep` has a folder to remove: only then does the Stop hook call it."""
+    return common_dir(root) / "autopilot" / "leftover"
 
 
 def at_odds(root, profile, branch):
@@ -480,6 +491,7 @@ def cmd_finish(a, profile, root):
     if is_inside:
         hollow(path, here)
         git("worktree", "prune", cwd=root)
+        leftover(root).write_text("", encoding="utf-8")
     else:
         git("worktree", "remove", "--force", str(path), cwd=root)
     end(a.slug)

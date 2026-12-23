@@ -9,6 +9,7 @@ directory, where config.py reads it; otherwise nothing is written.
 
 import argparse
 import collections
+import functools
 import json
 import os
 import re
@@ -500,6 +501,7 @@ def has_any(folder, *patterns):
     return any(True for pattern in patterns for _ in folder.glob(pattern))
 
 
+@functools.lru_cache(maxsize=None)
 def tracked(root):
     """What git tracks, or None where it cannot say: a clone beside the code, or a folder that is
     ignored, is in no worktree."""

@@ -84,12 +84,11 @@ class NewsTest(LifeTestCase):
         self.assertNotIn("systemMessage", said, "they stopped it themselves")
         self.assertIn("`login` (stopped before its end", said["hookSpecificOutput"]["additionalContext"])
         self.assertIn("stopped, not finished: login", self.repo.script("status.py").stdout)
-        command = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         for stage, rings in (("stopped", True), ("done", False)):
             f = self.repo.root / ".git/autopilot/runs/login/run.json"
             f.write_text(json.dumps(dict(json.loads(f.read_text()), stage=stage), indent=2))
-            shell = command.split("then")[0] + "then echo yes; fi"
-            self.assertEqual("yes" in subprocess.run(["sh", "-c", shell], cwd=str(self.repo.root), stdout=subprocess.PIPE).stdout.decode(), rings)
+            self.repo.started()
+            self.assertEqual((bool(self.hook("open", session="s-2")), self.repo.started()), (rings, ["open"] if rings else []))
 
 
 class TextFileTest(LifeTestCase):
@@ -211,7 +210,7 @@ class ClickTest(LifeTestCase):
         hooks = json.loads((ROOT / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
         for event, name, matcher in (("Interrupt", "cut", None), ("PermissionRequest", "clicked", None),
                                      ("Notification", "call", "permission_prompt")):
-            self.assertIn("hooks.py " + name, hooks[event][0]["hooks"][0]["command"])
+            self.assertTrue(hooks[event][0]["hooks"][0]["command"].endswith('/scripts/hook" ' + name))
             self.assertEqual(hooks[event][0].get("matcher"), matcher)
 
 

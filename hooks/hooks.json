@@ -5,21 +5,21 @@
     "Stop": [
       {
         "hooks": [
-          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py stop", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" stop", "timeout": 15}
         ]
       }
     ],
     "Interrupt": [
       {
         "hooks": [
-          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py cut", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" cut", "timeout": 15}
         ]
       }
     ],
     "PermissionRequest": [
       {
         "hooks": [
-          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py clicked", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" clicked", "timeout": 15}
         ]
       }
     ],
@@ -27,7 +27,7 @@
       {
         "matcher": "permission_prompt",
         "hooks": [
-          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py call", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" call", "timeout": 15}
         ]
       }
     ],
@@ -35,7 +35,7 @@
       {
         "matcher": "SendMessage",
         "hooks": [
-          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py hold", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" hold", "timeout": 15}
         ]
       }
     ],
@@ -51,20 +51,20 @@
       {
         "matcher": "startup|clear",
         "hooks": [
-          {"type": "command", "command": "d=\"$(git rev-parse --git-common-dir 2>/dev/null)/autopilot\"; if ls \"$d\"/active/*.json >/dev/null 2>&1 || grep -qs '^  \"stage\": \"stopped\"' \"$d\"/runs/*/run.json; then sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py open; fi", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" open", "timeout": 15}
         ]
       },
       {
         "matcher": "compact|resume|fork",
         "hooks": [
-          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py where", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" where", "timeout": 15}
         ]
       }
     ],
     "PreCompact": [
       {
         "hooks": [
-          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run\" -q hooks.py pre-compact", "timeout": 15}
+          {"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/hook\" pre-compact", "timeout": 15}
         ]
       }
     ]

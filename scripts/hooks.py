@@ -13,20 +13,20 @@
     sh run hooks.py told           PostToolUse (task.py start): show the user what start found;
                                     Claude, when only asked to, kept it for the final report
 
-Every hook exits 0 at once outside a git repository or when no run is open, so the plugin costs
-nothing in sessions that do not use it. A hook that fails lets Claude go on: it never blocks
-on its own error.
+hooks/hooks.json starts them through `sh hook <name>`, which leaves out Python where a hook has
+nothing to do, so the plugin costs next to nothing in sessions that do not use it. A new reason for
+a hook to act belongs in that file too. A hook that fails lets Claude go on: it never blocks on its
+own error.
 """
 
 import json
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import load_profile, read_json, slug, write_json  # noqa: E402
+from common import common_dir, load_profile, read_json, slug, write_json  # noqa: E402
 from messages import Text, say  # noqa: E402
 from rehearse import split  # noqa: E402
 
@@ -36,12 +36,9 @@ WORKERS = ("subagent", "teammate", "workflow")  # they report back, and Claude i
 
 def git_common_dir(cwd):
     try:
-        p = subprocess.run(["git", "rev-parse", "--git-common-dir"],
-                           cwd=cwd or None, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           universal_newlines=True, timeout=5)
-    except (OSError, subprocess.TimeoutExpired):
+        return common_dir(cwd or None)
+    except (OSError, SystemExit):  # no repository, or no such folder
         return None
-    return (Path(cwd or ".") / p.stdout.strip()).resolve() if p.returncode == 0 and p.stdout.strip() else None
 
 
 def markers(cwd):
@@ -109,12 +106,10 @@ def awaited(event):
 def clear_up(event):
     """The empty folder of a finished task, which its shell stood in until now."""
     common = git_common_dir(event.get("cwd"))
-    profile = load_profile(event.get("cwd"), required=False) if common and (common / "autopilot").is_dir() else None
-    folder = Path((profile or {}).get("worktree_dir") or "/nowhere").expanduser()
-    if folder.is_dir() and any(folder.iterdir()):  # else nothing more is loaded: this runs at the end of every turn
+    if common and (common / "autopilot" / "leftover").exists():
         from common import main_root
         from task import sweep
-        sweep(profile, main_root(Path(event.get("cwd") or ".")))
+        sweep(load_profile(event.get("cwd")), main_root(event.get("cwd")))
 
 
 def stop(event):
